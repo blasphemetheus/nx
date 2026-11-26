@@ -219,10 +219,11 @@ defmodule Nx.Defn.Grad do
   # that point.
   defp parents_args(
          :block,
-         %{data: %{args: [%Nx.Block.GradCheckpoint{}, in_args, _expr, _callback]}},
+         %{data: %{args: [%struct{}, in_args, _expr, _callback]}},
          id,
          acc
-       ) do
+       )
+       when struct in [Nx.Block.GradCheckpoint, Nx.Block.RecomputeCheckpoint] do
     {inputs, _opts} = Enum.split_while(in_args, &(not is_list(&1)))
 
     inputs
@@ -429,12 +430,13 @@ defmodule Nx.Defn.Grad do
 
   defp update_grads(
          :block,
-         [%Nx.Block.GradCheckpoint{} = struct, in_args, _expr, callback],
+         [%module{} = struct, in_args, _expr, callback],
          _ans,
          gs,
          to_grad_ids,
          grads
-       ) do
+       )
+       when module in [Nx.Block.GradCheckpoint, Nx.Block.RecomputeCheckpoint] do
     {inputs, opts} = Enum.split_while(in_args, &(not is_list(&1)))
 
     # One barrier over the inputs and the incoming gradients: the
