@@ -94,7 +94,10 @@ defmodule EXLA.NxLinAlgDoctestTest do
           evecs_evals = Nx.dot(evecs, [2], [0], evals, [1], [0])
           a_evecs = Nx.dot(evecs_evals, [2], [0], Nx.LinAlg.adjoint(evecs), [1], [0])
 
-          assert_all_close(a, a_evecs, atol: 1.0e-8)
+          # The error of the reconstruction scales with the largest eigenvalue,
+          # about 100 here, so entries of `a` that are close to zero need an
+          # absolute tolerance.
+          assert_all_close(a, a_evecs, atol: 1.0e-3)
           key
       end
     end
