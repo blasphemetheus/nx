@@ -294,6 +294,20 @@ defmodule Nx.Defn.Evaluator do
     {[tensor_expr, callback_spec, template, ref], cache}
   end
 
+  # Metadata is dropped here, so a metadata tuple is a plain tuple of its
+  # leaves. An element depends on its own leaf only. Evaluating the others
+  # would run a recompute_checkpoint leaf again for every element read.
+  defp compute_cache(
+         :elem,
+         %{data: %Expr{args: [%{data: %Expr{op: :metadata, args: [tuple, _meta]}}, index]}},
+         state,
+         cache
+       )
+       when is_tuple(tuple) do
+    {leaf, cache} = tuple |> elem(index) |> compute_cache(state, cache)
+    {[{leaf}, 0], cache}
+  end
+
   defp compute_cache(_op, tensor, state, cache) do
     Tree.apply_args(tensor, cache, &compute_cache(&1, state, &2))
   end
