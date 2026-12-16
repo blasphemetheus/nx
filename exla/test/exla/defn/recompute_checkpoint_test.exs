@@ -479,7 +479,8 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
   # at a time, so the only thing left to save is what one iteration keeps.
   #
   # Measured on the host client, in MB of scratch: 1279 plain and 543 with
-  # recompute for four blocks per iteration, 472 for both with one block.
+  # recompute for four blocks per iteration, 472 for both with one block. On
+  # CUDA four blocks need 810 plain and 474 with recompute.
   describe "the gradient of a while" do
     setup do
       n = 256
@@ -492,8 +493,6 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
       }
     end
 
-    # The saving was measured on the host client.
-    @tag :skip_cuda
     test "needs less scratch memory when one iteration is a chain of blocks", context do
       %{ws: ws, x: x, activation_bytes: activation_bytes} = context
 
