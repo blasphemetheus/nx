@@ -134,6 +134,60 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
     Nx.sum(Nx.take(y, Nx.as_type(Nx.remainder(first, 4), :s32)) * first)
   end
 
+  defn recompute_then_grad(x) do
+    y = recompute_checkpoint(x, &Nx.exp/1)
+    z = grad_checkpoint(y, &Nx.tanh/1)
+    first = Nx.sum(z)
+    Nx.sum(z * first)
+  end
+
+  defn grad_then_recompute(x) do
+    y = grad_checkpoint(x, &Nx.exp/1)
+    z = recompute_checkpoint(y, &Nx.tanh/1)
+    first = Nx.sum(z)
+    Nx.sum(z * first)
+  end
+
+  defn mlp_recompute_in_grad(ws, x) do
+    x =
+      grad_checkpoint([x, ws], fn x, ws ->
+        x = recompute_checkpoint([x, ws], fn x, ws -> pair(x, ws[0], ws[1]) end)
+        pair(x, ws[2], ws[3])
+      end)
+
+    x =
+      grad_checkpoint([x, ws], fn x, ws ->
+        x = recompute_checkpoint([x, ws], fn x, ws -> pair(x, ws[4], ws[5]) end)
+        pair(x, ws[6], ws[7])
+      end)
+
+    Nx.sum(x)
+  end
+
+  defn mlp_grad_in_recompute(ws, x) do
+    x =
+      recompute_checkpoint([x, ws], fn x, ws ->
+        x = grad_checkpoint([x, ws], fn x, ws -> pair(x, ws[0], ws[1]) end)
+        pair(x, ws[2], ws[3])
+      end)
+
+    x =
+      recompute_checkpoint([x, ws], fn x, ws ->
+        x = grad_checkpoint([x, ws], fn x, ws -> pair(x, ws[4], ws[5]) end)
+        pair(x, ws[6], ws[7])
+      end)
+
+    Nx.sum(x)
+  end
+
+  defn mlp_alternating(ws, x) do
+    x = grad_checkpoint([x, ws], fn x, ws -> pair(x, ws[0], ws[1]) end)
+    x = recompute_checkpoint([x, ws], fn x, ws -> pair(x, ws[2], ws[3]) end)
+    x = grad_checkpoint([x, ws], fn x, ws -> pair(x, ws[4], ws[5]) end)
+    x = recompute_checkpoint([x, ws], fn x, ws -> pair(x, ws[6], ws[7]) end)
+    Nx.sum(x)
+  end
+
   defp count(hlo, needle), do: hlo |> String.split(needle) |> length() |> Kernel.-(1)
 
   defp optimized(fun, args),
@@ -239,11 +293,11 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
       %{temp_size_in_bytes: with_temp} = EXLA.Executable.memory_stats(with_recompute)
       %{temp_size_in_bytes: plain_temp} = EXLA.Executable.memory_stats(plain)
 
-      activation_bytes = batch * n * 4
-      assert plain_temp - with_temp >= activation_bytes
+      # Measured on the host client: 1009 MB and 23 products plain, 337 MB and
+      # 35 products with recompute. Without the gradient rule the copies run
+      # early and the host client needs 874 MB.
+      assert 3 * with_temp < 2 * plain_temp
 
-      # Measured on the host client: 1009 MB and 23 products plain, 807 MB and
-      # 47 products with recompute. On CUDA: 604 MB plain, 269 MB with.
       products = &count(EXLA.Executable.optimized_hlo(&1), " dot(")
       assert products.(with_recompute) > products.(plain)
     end
@@ -424,7 +478,7 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
   # state from the initial one and holds the intermediates of one iteration
   # at a time, so the only thing left to save is what one iteration keeps.
   #
-  # Measured on the host client, in MB of scratch: 1279 plain and 1080 with
+  # Measured on the host client, in MB of scratch: 1279 plain and 543 with
   # recompute for four blocks per iteration, 472 for both with one block.
   describe "the gradient of a while" do
     setup do
@@ -438,8 +492,7 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
       }
     end
 
-    # On CUDA the gradient of this loop needs 809 MB with or without the
-    # blocks.
+    # The saving was measured on the host client.
     @tag :skip_cuda
     test "needs less scratch memory when one iteration is a chain of blocks", context do
       %{ws: ws, x: x, activation_bytes: activation_bytes} = context
@@ -448,7 +501,7 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
         scratch_bytes(fn ws, x, n -> Nx.Defn.grad(ws, &fun.(&1, x, n)) end, [ws, x, 4])
       end
 
-      assert scratch.(&mlp_in_while_plain/3) - scratch.(&mlp_in_while/3) >= activation_bytes
+      assert scratch.(&mlp_in_while_plain/3) - scratch.(&mlp_in_while/3) >= 4 * activation_bytes
     end
 
     test "needs the same scratch memory when one iteration is a single block", context do
@@ -471,6 +524,60 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
         Nx.Defn.grad(ws, &mlp_in_while(&1, x, 3)),
         Nx.Defn.grad(ws, &mlp_in_while_plain(&1, x, 3))
       )
+    end
+  end
+
+  describe "recompute_checkpoint/2 with grad_checkpoint/2" do
+    test "mixed chains return the value of the plain function" do
+      x = Nx.iota({1024}, type: :f32) |> Nx.divide(1024)
+      assert_all_close(recompute_then_grad(x), chain_plain(x))
+      assert_all_close(grad_then_recompute(x), chain_plain(x))
+    end
+
+    # Outside grad a checkpoint is the plain function. Its result is kept, so
+    # a recompute block that feeds it has one use.
+    test "grad_checkpoint keeps its result outside grad" do
+      x = Nx.iota({1024}, type: :f32) |> Nx.divide(1024)
+      hlo = optimized(&recompute_then_grad/1, [x])
+
+      assert count(hlo, "tanh(") == 1
+      assert count(hlo, "exponential(") == 1
+    end
+
+    test "recompute_checkpoint reading a grad_checkpoint result computes only itself again" do
+      x = Nx.iota({1024}, type: :f32) |> Nx.divide(1024)
+      hlo = optimized(&grad_then_recompute/1, [x])
+
+      assert count(hlo, "tanh(") == 2
+      assert count(hlo, "exponential(") == 1
+    end
+
+    test "gradients of nested and alternating blocks match the plain function" do
+      {ws, _} = Nx.Random.normal(Nx.Random.key(0), shape: {8, 16, 16}, type: :f32)
+      x = Nx.iota({8, 16}, type: :f32) |> Nx.divide(128)
+      plain = Nx.Defn.grad(ws, &mlp_plain(&1, x))
+
+      assert_all_close(Nx.Defn.grad(ws, &mlp_recompute_in_grad(&1, x)), plain)
+      assert_all_close(Nx.Defn.grad(ws, &mlp_grad_in_recompute(&1, x)), plain)
+      assert_all_close(Nx.Defn.grad(ws, &mlp_alternating(&1, x)), plain)
+    end
+
+    test "nested and alternating blocks lower the peak scratch memory of a gradient" do
+      n = 256
+      batch = 65536
+      ws = Nx.broadcast(Nx.tensor(0.01, type: :f32), {8, n, n})
+      x = Nx.broadcast(Nx.tensor(0.5, type: :f32), {batch, n})
+
+      scratch = fn fun ->
+        scratch_bytes(fn ws, x -> Nx.Defn.grad(ws, &fun.(&1, x)) end, [ws, x])
+      end
+
+      plain = scratch.(&mlp_plain/2)
+      activation_bytes = batch * n * 4
+
+      assert plain - scratch.(&mlp_alternating/2) >= activation_bytes
+      assert plain - scratch.(&mlp_recompute_in_grad/2) >= activation_bytes
+      assert plain - scratch.(&mlp_grad_in_recompute/2) >= activation_bytes
     end
   end
 end

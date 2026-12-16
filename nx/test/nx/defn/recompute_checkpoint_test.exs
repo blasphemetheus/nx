@@ -147,6 +147,79 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
     Nx.sum(z * z)
   end
 
+  defn recompute_in_grad(weights, x) do
+    z =
+      grad_checkpoint([x, weights], fn x, weights ->
+        y =
+          recompute_checkpoint([x, weights], fn x, weights -> dense(x, weights.a, weights.b) end)
+
+        dense(y, weights.c, weights.d) + Nx.sum(y)
+      end)
+
+    Nx.sum(z * z)
+  end
+
+  defn grad_in_recompute(weights, x) do
+    z =
+      recompute_checkpoint([x, weights], fn x, weights ->
+        y = grad_checkpoint([x, weights], fn x, weights -> dense(x, weights.a, weights.b) end)
+        dense(y, weights.c, weights.d) + Nx.sum(y)
+      end)
+
+    Nx.sum(z * z)
+  end
+
+  defn nested_plain(weights, x) do
+    y = dense(x, weights.a, weights.b)
+    z = dense(y, weights.c, weights.d) + Nx.sum(y)
+    Nx.sum(z * z)
+  end
+
+  defn recompute_then_grad(weights, x) do
+    y = recompute_checkpoint([x, weights], fn x, weights -> dense(x, weights.a, weights.b) end)
+    z = grad_checkpoint([y, weights], fn y, weights -> dense(y, weights.c, weights.d) end)
+    Nx.sum(z * z)
+  end
+
+  defn grad_then_recompute(weights, x) do
+    y = grad_checkpoint([x, weights], fn x, weights -> dense(x, weights.a, weights.b) end)
+    z = recompute_checkpoint([y, weights], fn y, weights -> dense(y, weights.c, weights.d) end)
+    Nx.sum(z * z)
+  end
+
+  defn counted_recompute_then_grad(x) do
+    y = recompute_checkpoint(x, &counted_exp/1)
+    z = grad_checkpoint(y, &counted_sin/1)
+    Nx.sum(z) + Nx.reduce_max(z)
+  end
+
+  defn counted_grad_then_recompute(x) do
+    y = grad_checkpoint(x, &counted_exp/1)
+    z = recompute_checkpoint(y, &counted_sin/1)
+    Nx.sum(z) + Nx.reduce_max(z)
+  end
+
+  defn counted_plain(x) do
+    z = x |> Nx.exp() |> Nx.sin()
+    Nx.sum(z) + Nx.reduce_max(z)
+  end
+
+  defp assert_same_grads(fun, plain) do
+    x = Nx.iota({2, 3}, type: :f32) |> Nx.divide(6)
+    weights = weights()
+
+    assert_all_close(fun.(weights, x), plain.(weights, x))
+
+    grads = Nx.Defn.grad(weights, &fun.(&1, x))
+    plain_grads = Nx.Defn.grad(weights, &plain.(&1, x))
+
+    for name <- [:a, :b, :c, :d] do
+      assert_all_close(grads[name], plain_grads[name])
+    end
+
+    assert_all_close(Nx.Defn.grad(x, &fun.(weights, &1)), Nx.Defn.grad(x, &plain.(weights, &1)))
+  end
+
   defp weights do
     key = Nx.Random.key(7)
     {a, key} = Nx.Random.normal(key, shape: {3, 4})
@@ -298,6 +371,80 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
       end
 
       assert_all_close(second.(&mlp/2), second.(&mlp_plain/2))
+    end
+
+    # One run of every block for the forward pass. In the backward pass each
+    # block runs once for its own gradient and once to rebuild the input of
+    # every later block, however many weights the blocks take.
+    test "runs each block once for every rebuilt input" do
+      parent = self()
+      x = Nx.tensor([0.1, 0.2, 0.3])
+      weights = {Nx.tensor(0.5), Nx.tensor(1.5), Nx.tensor(2.5)}
+
+      block = fn x, weights, name ->
+        recompute_checkpoint([x, weights], fn x, {a, b, c} ->
+          x = Nx.io_call(x, fn _ -> send(parent, {:ran, name}) end)
+          x |> Nx.multiply(a) |> Nx.sin() |> Nx.multiply(b) |> Nx.add(c)
+        end)
+      end
+
+      Nx.Defn.value_and_grad({x, weights}, fn {x, weights} ->
+        x
+        |> block.(weights, :first)
+        |> block.(weights, :second)
+        |> block.(weights, :third)
+        |> Nx.sum()
+      end)
+
+      assert runs(:first) == 4
+      assert runs(:second) == 3
+      assert runs(:third) == 2
+    end
+  end
+
+  describe "recompute_checkpoint/2 with grad_checkpoint/2" do
+    test "recompute_checkpoint inside grad_checkpoint matches the plain function" do
+      assert_same_grads(&recompute_in_grad/2, &nested_plain/2)
+    end
+
+    test "grad_checkpoint inside recompute_checkpoint matches the plain function" do
+      assert_same_grads(&grad_in_recompute/2, &nested_plain/2)
+    end
+
+    test "a recompute_checkpoint result as a grad_checkpoint input matches the plain function" do
+      assert_same_grads(&recompute_then_grad/2, &mlp_plain/2)
+    end
+
+    test "a grad_checkpoint result as a recompute_checkpoint input matches the plain function" do
+      assert_same_grads(&grad_then_recompute/2, &mlp_plain/2)
+    end
+
+    test "the second-order gradient of a mixed chain matches the plain function" do
+      x = Nx.iota({2, 3}, type: :f32) |> Nx.divide(6)
+      weights = weights()
+
+      second = fn fun ->
+        Nx.Defn.grad(x, fn x -> Nx.sum(Nx.Defn.grad(x, &fun.(weights, &1))) end)
+      end
+
+      assert_all_close(second.(&recompute_then_grad/2), second.(&mlp_plain/2))
+      assert_all_close(second.(&grad_then_recompute/2), second.(&mlp_plain/2))
+    end
+
+    # Outside grad a checkpoint is the plain function, so its result is kept
+    # and its recompute input has one use.
+    test "grad_checkpoint keeps its result, so its recompute_checkpoint input runs once" do
+      x = Nx.tensor([0.1, 0.2, 0.3])
+      assert_all_close(counted_recompute_then_grad(x), counted_plain(x))
+      assert runs(:sin) == 1
+      assert runs(:exp) == 1
+    end
+
+    test "recompute_checkpoint runs at every use and reads the kept grad_checkpoint result" do
+      x = Nx.tensor([0.1, 0.2, 0.3])
+      assert_all_close(counted_grad_then_recompute(x), counted_plain(x))
+      assert runs(:sin) == 2
+      assert runs(:exp) == 1
     end
   end
 end
