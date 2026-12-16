@@ -5,6 +5,7 @@
 ### Enhancements
 
   * [Nx.Defn] Add `grad_checkpoint/2`, which recomputes a function's intermediate results in the backward pass instead of keeping them
+  * [Nx.Defn] Add `recompute_checkpoint/2`, which computes a function's result again at every use instead of keeping it
 
 ## v1.1.0 (2026-11-27)
 
