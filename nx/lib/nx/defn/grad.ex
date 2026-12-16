@@ -153,6 +153,9 @@ defmodule Nx.Defn.Grad do
                [:floor, :round, :ceil, :sign, :is_nan, :is_infinity] ++
                [:equal, :greater, :greater_equal, :less, :less_equal, :not_equal, :argsort]
 
+  # Blocks whose gradient runs the body again instead of reading its intermediates.
+  @checkpoint_blocks [Nx.Block.GradCheckpoint, Nx.Block.RecomputeCheckpoint]
+
   defp parents_tree(expr, nodes, opts \\ []) do
     keep_names = Keyword.get(opts, :keep_names, true)
 
@@ -197,15 +200,16 @@ defmodule Nx.Defn.Grad do
     end)
   end
 
-  # A grad_checkpoint block is differentiated once its incoming gradient is
-  # known, so only its inputs are registered here. The body is traversed at
-  # that point.
+  # A checkpoint block is differentiated once its incoming gradient is known,
+  # so only its inputs are registered here. The body is traversed at that
+  # point.
   defp parents_args(
          :block,
-         %{data: %{args: [%Nx.Block.GradCheckpoint{}, in_args, _expr, _callback]}},
+         %{data: %{args: [%module{}, in_args, _expr, _callback]}},
          id,
          acc
-       ) do
+       )
+       when module in @checkpoint_blocks do
     {inputs, _opts} = Enum.split_while(in_args, &(not is_list(&1)))
 
     inputs
@@ -450,12 +454,13 @@ defmodule Nx.Defn.Grad do
 
   defp update_grads(
          :block,
-         [%Nx.Block.GradCheckpoint{} = struct, in_args, _expr, callback],
+         [%module{} = struct, in_args, _expr, callback],
          _ans,
          gs,
          _to_grad_ids,
          grads
-       ) do
+       )
+       when module in @checkpoint_blocks do
     {inputs, opts} = Enum.split_while(in_args, &(not is_list(&1)))
 
     # One barrier over the inputs and the incoming gradients: the
