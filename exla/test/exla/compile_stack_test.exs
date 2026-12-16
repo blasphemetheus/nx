@@ -11,7 +11,9 @@ defmodule EXLA.CompileStackTest do
   # Without a compile on a larger stack, the peer node crashes, and the call fails with
   # :noconnection instead of the whole test run. The HLO dump shows the cuDNN fusion. The dot
   # has two different operands: XLA merges equal operands into one fusion parameter, and its
-  # cuDNN fusion cannot use one tensor on both sides of a dot.
+  # cuDNN fusion cannot use one tensor on both sides of a dot. The contracted axis is short: on
+  # some GPUs XLA splits a dot along a long one and sums the parts, and cuDNN cannot compile the
+  # sum.
   @tag :tmp_dir
   test "a dot compiles as a cuDNN GEMM fusion on the stack of the compile", %{tmp_dir: tmp_dir} do
     flags =
@@ -28,8 +30,8 @@ defmodule EXLA.CompileStackTest do
       true = :erpc.call(node, :code, :set_path, [:code.get_path()])
       {:ok, _} = :erpc.call(node, :application, :ensure_all_started, [:exla])
 
-      a = Nx.iota({512, 512}, type: :f32, backend: Nx.BinaryBackend)
-      a = Nx.divide(a, Nx.tensor(512 * 512, type: :f32, backend: Nx.BinaryBackend))
+      a = Nx.iota({512, 128}, type: :f32, backend: Nx.BinaryBackend)
+      a = Nx.divide(a, Nx.tensor(512 * 128, type: :f32, backend: Nx.BinaryBackend))
       b = Nx.transpose(a)
 
       result =
