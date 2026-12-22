@@ -930,6 +930,91 @@ defmodule Nx.Defn.Expr do
     end
   end
 
+  @doc false
+  # Builds a block from `fun` with the operations `save?` selects left
+  # outside of it. `fun` is traced in the enclosing scope. The selected
+  # expressions stay there, and the block receives them together with the
+  # inputs the remaining operations still read. Returns `:none` when `save?`
+  # selects nothing.
+  def block_without_saved(struct, arguments, fun, save?) do
+    arguments = Enum.map(arguments, &Composite.traverse(&1, fn tensor -> to_expr(tensor) end))
+    traced = fun.(arguments)
+    inputs = arguments |> Composite.flatten_list() |> Map.new(&{&1.data.id, true})
+
+    {saved, used, _seen} =
+      Composite.reduce(traced, {[], [], %{}}, &find_saved(&1, inputs, save?, &2))
+
+    if saved == [] do
+      :none
+    else
+      outside = Enum.reverse(used, Enum.reverse(saved))
+
+      result =
+        block(struct, [List.to_tuple(outside)], fn _struct, inside ->
+          inside = Tuple.to_list(inside)
+          [%T{data: %Expr{context: context}} | _] = inside
+
+          cache =
+            outside
+            |> Enum.zip(inside)
+            |> Map.new(fn {%T{data: %Expr{id: id}}, %T{data: data}} -> {id, data} end)
+
+          {rebuilt, _cache} = Composite.traverse(traced, cache, &rebuild(&1, context, &2))
+          rebuilt
+        end)
+
+      {:ok, result}
+    end
+  end
+
+  defp find_saved(%T{data: %Expr{id: id, op: op, args: args}} = expr, inputs, save?, acc) do
+    {saved, used, seen} = acc
+
+    cond do
+      is_map_key(seen, id) ->
+        acc
+
+      is_map_key(inputs, id) ->
+        {saved, [expr | used], Map.put(seen, id, true)}
+
+      op == :parameter ->
+        raise ArgumentError,
+              "the function given to recompute_checkpoint read a tensor from the enclosing " <>
+                "scope. Every tensor the function uses must be given as one of the inputs"
+
+      not match?({:tuple, _}, expr.type) and save?.(op, args) ->
+        {[expr | saved], used, Map.put(seen, id, true)}
+
+      true ->
+        {_args, acc} =
+          Nx.Defn.Tree.apply_args(expr, :scope, {saved, used, Map.put(seen, id, true)}, fn
+            %T{data: %Expr{}} = arg, acc -> {arg, find_saved(arg, inputs, save?, acc)}
+            arg, acc -> {arg, acc}
+          end)
+
+        acc
+    end
+  end
+
+  # Copies an expression into `context`. The cache starts with the data that
+  # replaces each input and each saved expression.
+  defp rebuild(%T{data: %Expr{id: id, op: op}} = expr, context, cache) do
+    case cache do
+      %{^id => data} ->
+        {%{expr | data: data}, cache}
+
+      %{} ->
+        {args, cache} =
+          Nx.Defn.Tree.apply_args(expr, :scope, cache, fn
+            %T{data: %Expr{}} = arg, cache -> rebuild(arg, context, cache)
+            arg, cache -> {arg, cache}
+          end)
+
+        data = %Expr{id: id(), op: op, args: args, context: context}
+        {%{expr | data: data}, Map.put(cache, id, data)}
+    end
+  end
+
   # Builds a block callback of the given arity from a function that receives the
   # struct and the list of arguments.
   @doc false

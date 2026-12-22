@@ -2,7 +2,7 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
   use ExUnit.Case, async: true
 
   import Nx.Defn
-  import Nx.Defn.Kernel, only: [recompute_checkpoint: 2]
+  import Nx.Defn.Kernel, only: [recompute_checkpoint: 2, recompute_checkpoint: 3]
   import Nx.Testing
 
   # Each run of a counted function sends one message from its io_call.
@@ -339,6 +339,164 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
       end
 
       assert_all_close(second.(&mlp/2), second.(&mlp_plain/2))
+    end
+  end
+
+  # The dot is counted before it runs and the rest of the layer after it.
+  def counted_dense(x, w, b) do
+    product = counted(:dot, x, &Nx.dot(&1, w))
+    counted(:rest, product, &Nx.tanh(Nx.add(&1, b)))
+  end
+
+  def dense_plain(x, w, b), do: x |> Nx.dot(w) |> Nx.add(b) |> Nx.tanh()
+  def dense_and_norm(x, w, b), do: {counted_dense(x, w, b), Nx.sum(Nx.pow(Nx.dot(x, w), 2))}
+  def keep_dot(op, _args), do: op == :dot
+
+  defn dense_or_identity(x, w, b) do
+    transformed = Nx.tanh(Nx.add(Nx.dot(x, w), b))
+    Nx.select(Nx.sum(x) > 0, transformed, Nx.dot(x, w))
+  end
+
+  deftransformp plain(x, w, b), do: dense_plain(x, w, b)
+
+  defn kept_dot(x, w, b) do
+    y = recompute_checkpoint([x, w, b], &counted_dense/3, policy: [:dot])
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn kept_dot_plain(x, w, b) do
+    y = plain(x, w, b)
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn kept_by_function(x, w, b) do
+    y = recompute_checkpoint([x, w, b], &counted_dense/3, policy: &keep_dot/2)
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn kept_nothing(x, w, b) do
+    y = recompute_checkpoint([x, w, b], &counted_dense/3, policy: [:conv])
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn kept_dot_chain(x, w, b) do
+    y = recompute_checkpoint([x, w, b], &counted_dense/3, policy: [:dot])
+    z = recompute_checkpoint([y, w, b], &counted_dense/3, policy: [:dot])
+    Nx.sum(z) + Nx.reduce_max(z)
+  end
+
+  defn kept_dot_chain_plain(x, w, b) do
+    z = plain(plain(x, w, b), w, b)
+    Nx.sum(z) + Nx.reduce_max(z)
+  end
+
+  defn kept_dot_tuple(x, w, b) do
+    {y, norm} = recompute_checkpoint([x, w, b], &dense_and_norm/3, policy: [:dot])
+    Nx.sum(y) * norm + Nx.reduce_max(y)
+  end
+
+  defn kept_dot_tuple_plain(x, w, b) do
+    y = plain(x, w, b)
+    Nx.sum(y) * Nx.sum(Nx.dot(x, w) ** 2) + Nx.reduce_max(y)
+  end
+
+  defn kept_dot_select(x, w, b) do
+    y = recompute_checkpoint([x, w, b], &dense_or_identity/3, policy: [:dot])
+    Nx.sum(y * y)
+  end
+
+  defn kept_dot_select_plain(x, w, b) do
+    y = dense_or_identity(x, w, b)
+    Nx.sum(y * y)
+  end
+
+  defn kept_dot_enclosing(x, w, b) do
+    y = recompute_checkpoint([x, w], fn x, w -> Nx.tanh(Nx.dot(x, w) + b) end, policy: [:dot])
+    Nx.sum(y)
+  end
+
+  defp layer_inputs do
+    x = Nx.iota({3, 2}, type: :f32) |> Nx.divide(6)
+    w = Nx.tensor([[0.5, -0.25], [0.125, 0.75]])
+    {x, w, Nx.tensor([0.1, -0.2])}
+  end
+
+  describe "recompute_checkpoint/3 with :policy" do
+    test "computes a kept operation once and the rest once for every use" do
+      {x, w, b} = layer_inputs()
+      assert_all_close(kept_dot(x, w, b), kept_dot_plain(x, w, b))
+      assert runs(:dot) == 1
+      assert runs(:rest) == 2
+    end
+
+    test "accepts a function of the operation and its arguments" do
+      {x, w, b} = layer_inputs()
+      assert_all_close(kept_by_function(x, w, b), kept_dot_plain(x, w, b))
+      assert runs(:dot) == 1
+      assert runs(:rest) == 2
+    end
+
+    test "computes everything again when the policy keeps nothing in the function" do
+      {x, w, b} = layer_inputs()
+      assert_all_close(kept_nothing(x, w, b), kept_dot_plain(x, w, b))
+      assert runs(:dot) == 2
+      assert runs(:rest) == 2
+    end
+
+    test "a kept operation reads an input that is a recompute_checkpoint block once" do
+      {x, w, b} = layer_inputs()
+      assert_all_close(kept_dot_chain(x, w, b), kept_dot_chain_plain(x, w, b))
+      # Each layer keeps its dot, so the first layer runs once for the second
+      # layer's dot, and only the rest of the second layer runs for each use.
+      assert runs(:dot) == 2
+      assert runs(:rest) == 3
+    end
+
+    test "the gradient matches the plain function" do
+      {x, w, b} = layer_inputs()
+
+      for {fun, plain} <- [
+            {&kept_dot/3, &kept_dot_plain/3},
+            {&kept_dot_chain/3, &kept_dot_chain_plain/3},
+            {&kept_dot_tuple/3, &kept_dot_tuple_plain/3},
+            {&kept_dot_select/3, &kept_dot_select_plain/3}
+          ] do
+        grads = Nx.Defn.grad({x, w, b}, fn {x, w, b} -> fun.(x, w, b) end)
+        plain_grads = Nx.Defn.grad({x, w, b}, fn {x, w, b} -> plain.(x, w, b) end)
+
+        for {grad, plain_grad} <- Enum.zip(Tuple.to_list(grads), Tuple.to_list(plain_grads)) do
+          assert_all_close(grad, plain_grad)
+        end
+      end
+    end
+
+    test "ignores the policy for a vectorized input" do
+      {x, w, b} = layer_inputs()
+      x = Nx.vectorize(x, :rows)
+
+      assert_all_close(kept_dot_select(x, w, b), kept_dot_select_plain(x, w, b))
+
+      assert_all_close(
+        Nx.Defn.grad(w, &kept_dot_select(x, &1, b)),
+        Nx.Defn.grad(w, &kept_dot_select_plain(x, &1, b))
+      )
+    end
+
+    test "raises when the function reads a tensor from the enclosing scope" do
+      {x, w, b} = layer_inputs()
+
+      assert_raise ArgumentError, ~r/read a tensor from the enclosing scope/, fn ->
+        kept_dot_enclosing(x, w, b)
+      end
+    end
+
+    test "is the function itself outside defn" do
+      {x, w, b} = layer_inputs()
+
+      assert_all_close(
+        recompute_checkpoint([x, w, b], &dense_plain/3, policy: [:dot]),
+        dense_plain(x, w, b)
+      )
     end
   end
 end
