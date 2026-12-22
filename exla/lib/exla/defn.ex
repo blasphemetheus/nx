@@ -879,7 +879,7 @@ defmodule EXLA.Defn do
          %T{
            data: %Expr{
              id: id,
-             args: [tensor_expr, callback_spec, _template, _ref]
+             args: [tensor_expr, callback_spec, arg_template, _ref]
            }
          } = io_call_expr,
          %{client: %EXLA.Client{platform: platform}, callback_pid_value: callback_pid_value} =
@@ -896,7 +896,6 @@ defmodule EXLA.Defn do
 
     arg_values = Enum.reverse(reverse_arg_values)
     leaf_typespecs = Enum.reverse(reverse_typespecs)
-    arg_template = Nx.to_template(tensor_expr)
 
     cache = add_callback(cache, {id, callback_spec, nil, arg_template})
 

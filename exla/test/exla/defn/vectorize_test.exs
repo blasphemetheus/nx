@@ -371,4 +371,62 @@ defmodule EXLA.Defn.VectorizeTest do
       )
     end
   end
+
+  describe "io_call" do
+    deftransformp send_sum(sum, other, opts) do
+      pid = opts[:pid]
+      Nx.io_call({sum, other}, &send(pid, {:vectorization_test, &1}))
+    end
+
+    defn sum_with_io_call(a, b, opts \\ []) do
+      {sum, b} = send_sum(a + b, b, opts)
+      sum * b
+    end
+
+    test "on the result of an operation with vectorized inputs" do
+      a =
+        Nx.vectorize(
+          ~MAT[
+        1 2
+        3 4
+        5 6
+      ],
+          :rows
+        )
+
+      b = ~VEC[10 20]
+
+      assert_equal(
+        sum_with_io_call(a, b, pid: self()),
+        Nx.vectorize(
+          ~MAT[
+        110 440
+        130 480
+        150 520
+      ],
+          :rows
+        )
+      )
+
+      assert_received {:vectorization_test, {sum, b_seen}}
+
+      assert_equal(
+        sum,
+        Nx.vectorize(
+          ~MAT[
+        11 22
+        13 24
+        15 26
+      ],
+          :rows
+        )
+      )
+
+      assert_equal(b_seen, b)
+
+      pid = self()
+      grad = EXLA.jit(fn a, b -> Nx.Defn.grad(b, &Nx.sum(sum_with_io_call(a, &1, pid: pid))) end)
+      assert_equal(grad.(a, b), Nx.tensor([69.0, 132.0]))
+    end
+  end
 end

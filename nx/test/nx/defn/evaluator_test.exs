@@ -395,6 +395,28 @@ defmodule Nx.Defn.EvaluatorTest do
       assert tuple == {Nx.tensor(1), Nx.tensor(2)}
     end
 
+    defn vectorized_hook(a, b) do
+      {sum, b} = io_call({a + b, b}, :example, &send_to_self({:default, &1}))
+      sum * b
+    end
+
+    test "io_call on the result of an operation with vectorized inputs" do
+      a = Nx.vectorize(Nx.tensor([[1, 2], [3, 4], [5, 6]]), :rows)
+      b = Nx.tensor([10, 20])
+
+      expected = Nx.vectorize(Nx.tensor([[110, 440], [130, 480], [150, 520]]), :rows)
+      Nx.Testing.assert_equal(vectorized_hook(a, b), expected)
+
+      assert_received {:default, {sum, b_seen}}
+      Nx.Testing.assert_equal(sum, Nx.tensor([[11, 22], [13, 24], [15, 26]], names: [:rows, nil]))
+      Nx.Testing.assert_equal(b_seen, b)
+
+      Nx.Testing.assert_equal(
+        Nx.Defn.grad(b, &Nx.sum(vectorized_hook(a, &1))),
+        Nx.tensor([69, 132])
+      )
+    end
+
     defn side_effect_io_calls(a, b) do
       b = io_call(b, :b)
       a = io_call(a, :a)
@@ -753,7 +775,7 @@ defmodule Nx.Defn.EvaluatorTest do
       t = Nx.iota({2, 3}, vectorized_axes: [a: 1], type: :s32)
 
       message = """
-      test/nx/defn/evaluator_test.exs:722: the do-block in while must return tensors with the same shape, type, and names as the initial arguments.
+      test/nx/defn/evaluator_test.exs:744: the do-block in while must return tensors with the same shape, type, and names as the initial arguments.
 
       {\e[32m
        <<<<< Body (do-block) <<<<<
@@ -785,7 +807,7 @@ defmodule Nx.Defn.EvaluatorTest do
 
       error =
         """
-        test/nx/defn/evaluator_test.exs:722: condition must be a scalar tensor, got: #Nx.Tensor<
+        test/nx/defn/evaluator_test.exs:744: condition must be a scalar tensor, got: #Nx.Tensor<
           vectorized[x: 1]
           u8[1]
         \s\s
