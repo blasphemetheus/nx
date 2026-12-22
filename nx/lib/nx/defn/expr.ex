@@ -456,11 +456,14 @@ defmodule Nx.Defn.Expr do
     # Records the order in which io_calls are defined, so compilers can
     # keep that order for calls with no data dependency
     ref = System.unique_integer([:monotonic])
-    user_template = Nx.to_template(tensor_expr)
-    leaf_count = Composite.reduce(user_template, 0, fn _, acc -> acc + 1 end)
+    # The callback receives the tensors as they were given, so the node keeps
+    # their vectorized template next to the devectorized expressions.
+    user_template = Nx.to_template(tensor_or_container)
+    node_template = Nx.to_template(tensor_expr)
+    leaf_count = Composite.reduce(node_template, 0, fn _, acc -> acc + 1 end)
 
     root_type =
-      case user_template do
+      case node_template do
         %T{} = template -> template
         _ -> tuple_out(leaf_count)
       end
@@ -474,7 +477,7 @@ defmodule Nx.Defn.Expr do
       ])
 
     root
-    |> io_call_data_from_root(user_template, context)
+    |> io_call_data_from_root(node_template, context)
     |> revectorize_block_result(vectorized_axes)
   end
 
