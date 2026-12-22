@@ -34,6 +34,9 @@ defmodule Nx.Defn.Recompute do
             [:logical_and, :logical_or, :logical_xor, :select, :clip]
 
   @reductions [:sum, :product, :reduce_max, :reduce_min, :all, :any]
+
+  # Operations that only rearrange or repeat their operand.
+  @views [:reshape, :squeeze, :transpose, :broadcast, :slice, :elem, :metadata]
   @inputs [:parameter, :constant, :tensor]
 
   # Operations that run once whatever the mode: the expensive ones and the
@@ -83,6 +86,17 @@ defmodule Nx.Defn.Recompute do
       `conv` and operations with a scope or a side effect. Defaults to
       `:conservative`.
 
+  The following are off by default and exist to be measured:
+
+    * `:ban_materialized_backward` - keeps a result that an operation of
+      the gradient reads and cannot be merged with, such as a `dot`
+    * `:ban_reductions` - keeps a result under a quarter of the size of its
+      operands
+    * `:recompute_views` - in `:conservative` mode, also computes again
+      reshapes, transposes, broadcasts and slices
+    * `:distance_weight` - multiplies the cost of keeping a result by this
+      factor for each operation between it and the gradient, up to 100
+
   """
   def plan(value, gradients, opts \\ []) do
     plan = cut(value, gradients, opts)
@@ -113,15 +127,54 @@ defmodule Nx.Defn.Recompute do
 
     needed = Enum.reduce(Map.values(read), %{}, &collect(&1, &2, %{}))
 
+    users =
+      for {_id, user} <- Map.merge(forward, backward),
+          operand <- operand_nodes(user),
+          reduce: %{} do
+        users -> Map.update(users, operand.data.id, [user], &[user | &1])
+      end
+
+    graph = %{forward: forward, users: users}
+    views? = Keyword.get(opts, :recompute_views, false)
+    factor = Keyword.get(opts, :distance_weight, 1.0)
+
+    {distances, _memo} =
+      if factor == 1.0,
+        do: {%{}, nil},
+        else:
+          Enum.reduce(needed, {%{}, %{}}, fn {id, node}, {distances, memo} ->
+            {distance, memo} = distance(node, graph, memo)
+            {Map.put(distances, id, distance), memo}
+          end)
+
     edges =
       Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
         input? = input?(node)
-        size = if input?, do: 0, else: bytes(node)
+
+        size =
+          cond do
+            input? ->
+              0
+
+            factor == 1.0 ->
+              bytes(node)
+
+            true ->
+              round(bytes(node) * factor ** (distances |> Map.fetch!(id) |> max(1) |> min(100)))
+          end
+
+        # The bans below are for results of the function. An operation only
+        # the gradient uses runs once either way.
+        banned? =
+          is_map_key(forward, id) and
+            ((opts[:ban_materialized_backward] == true and materialized_backward?(node, graph)) or
+               (opts[:ban_reductions] == true and reduction?(node)))
 
         from_source =
-          if not input? and recomputable?(op, mode),
-            do: [],
-            else: [{:source, {:in, id}, :infinity}]
+          if not input? and not banned? and
+               (recomputable?(op, mode) or (views? and op in @views)),
+             do: [],
+             else: [{:source, {:in, id}, :infinity}]
 
         to_sink = if is_map_key(read, id), do: [{{:out, id}, :sink, :infinity}], else: []
 
@@ -283,10 +336,20 @@ defmodule Nx.Defn.Recompute do
     put_in(node.data.args, args)
   end
 
-  # Constants and tuples are left out of the barrier.
+  # A constant, possibly broadcast or reshaped. The seed of the gradient is
+  # one.
+  defp constant?(%T{data: %Expr{op: :constant}}), do: true
+
+  defp constant?(%T{data: %Expr{op: op}} = node) when op in @views or op == :as_type,
+    do: Enum.all?(operand_nodes(node), &constant?/1)
+
+  defp constant?(_node), do: false
+
+  # Constants and tuples are left out of the barrier. A value that goes
+  # through it has to be in memory, which a constant otherwise never is.
   defp barrier(tensors) do
-    through? = fn %T{type: type, data: %Expr{op: op}} ->
-      op != :constant and not match?({:tuple, _}, type)
+    through? = fn %T{type: type} = tensor ->
+      not constant?(tensor) and not match?({:tuple, _}, type)
     end
 
     barriered =
@@ -327,6 +390,58 @@ defmodule Nx.Defn.Recompute do
 
   defp recomputable?(op, :conservative),
     do: op in @unary or op in @binary or op in @reductions or op in [:elem, :metadata]
+
+  # An operation a compiler can merge into the loop of its neighbours.
+  defp fusible?(%T{data: %Expr{op: op}}),
+    do: op in @unary or op in @binary or op in @reductions or op in @views
+
+  # Whether an operation that is not part of the function and that cannot be
+  # merged with `node` reads it, directly or through views. The gradient
+  # then needs `node` in memory whether it is kept or computed again.
+  defp materialized_backward?(%T{data: %Expr{op: op}}, _graph) when op in @views, do: false
+  defp materialized_backward?(node, graph), do: materialized_backward?([node], graph, %{})
+
+  defp materialized_backward?([], _graph, _seen), do: false
+
+  defp materialized_backward?([%T{data: %Expr{id: id}} = node | rest], graph, seen) do
+    users = if is_map_key(seen, id), do: [], else: Map.get(graph.users, id, [])
+
+    Enum.any?(users, fn user ->
+      not is_map_key(graph.forward, user.data.id) and not (fusible?(node) and fusible?(user))
+    end) or
+      materialized_backward?(
+        Enum.filter(users, &(&1.data.op in @views)) ++ rest,
+        graph,
+        Map.put(seen, id, true)
+      )
+  end
+
+  # An operation whose result is under a quarter of the size of its operands.
+  # Keeping it costs little.
+  defp reduction?(node) do
+    operands = node |> operand_nodes() |> Enum.map(&bytes/1) |> Enum.sum()
+    bytes(node) * 4 < operands
+  end
+
+  # How many operations of the function are between `node` and the first
+  # operation outside of the function that reads it.
+  defp distance(%T{data: %Expr{id: id}}, _graph, memo) when is_map_key(memo, id),
+    do: {Map.fetch!(memo, id), memo}
+
+  defp distance(%T{data: %Expr{id: id}}, graph, memo) when not is_map_key(graph.forward, id),
+    do: {0, Map.put(memo, id, 0)}
+
+  defp distance(%T{data: %Expr{id: id}}, graph, memo) do
+    {distance, memo} =
+      graph.users
+      |> Map.get(id, [])
+      |> Enum.reduce({1_000_000, memo}, fn user, {distance, memo} ->
+        {user_distance, memo} = distance(user, graph, memo)
+        {min(distance, user_distance + 1), memo}
+      end)
+
+    {distance, Map.put(memo, id, distance)}
+  end
 
   defp bytes(%T{type: {:tuple, _}}), do: 0
   defp bytes(%T{type: {_, bits}, shape: shape}), do: div(Tuple.product(shape) * bits, 8)
