@@ -279,8 +279,18 @@ defmodule Nx.Defn.Kernel do
   there is no memory to save between them and a compiler may compute `y`
   once for both.
 
+  ## Options
+
+    * `:policy` - the operations inside `fun` whose results are kept. It is
+      a list of operation names, such as `[:dot, :conv]`, or a function that
+      receives the name and the arguments of an operation and returns
+      `true` to keep its result. A kept result is computed once, and every
+      use of the checkpoint computes only the operations that come after
+      it. By default nothing is kept. The policy is ignored when an input
+      is vectorized.
+
   """
-  def recompute_checkpoint(inputs, fun) when is_function(fun) do
+  def recompute_checkpoint(inputs, fun, opts \\ []) when is_function(fun) do
     arguments = List.wrap(inputs)
     arity = length(arguments)
 
@@ -291,13 +301,37 @@ defmodule Nx.Defn.Kernel do
       )
     end
 
-    Kernel.if Enum.any?(Nx.Defn.Composite.flatten_list(arguments), &is_struct(&1, Nx.Tensor)) do
-      Nx.block(%Nx.Block.RecomputeCheckpoint{}, [List.to_tuple(arguments)], nil, fn _struct,
-                                                                                    arguments ->
-        recompute_checkpoint_result(apply(fun, Tuple.to_list(arguments)))
-      end)
+    save? =
+      case Keyword.validate!(opts, [:policy])[:policy] do
+        nil -> nil
+        operations when is_list(operations) -> fn op, _args -> Enum.member?(operations, op) end
+        policy when is_function(policy, 2) -> policy
+      end
+
+    tensors = Nx.Defn.Composite.flatten_list(arguments)
+    checked = fn arguments -> recompute_checkpoint_result(apply(fun, arguments)) end
+
+    with true <- is_function(save?),
+         true <- Enum.any?(tensors, &match?(%Nx.Tensor{data: %Nx.Defn.Expr{}}, &1)),
+         false <- Enum.any?(tensors, &match?(%Nx.Tensor{vectorized_axes: [_ | _]}, &1)),
+         {:ok, result} <-
+           Nx.Defn.Expr.block_without_saved(
+             %Nx.Block.RecomputeCheckpoint{},
+             arguments,
+             checked,
+             save?
+           ) do
+      result
     else
-      apply(fun, arguments)
+      _ ->
+        Kernel.if Enum.any?(tensors, &is_struct(&1, Nx.Tensor)) do
+          Nx.block(%Nx.Block.RecomputeCheckpoint{}, [List.to_tuple(arguments)], nil, fn _struct,
+                                                                                        arguments ->
+            checked.(Tuple.to_list(arguments))
+          end)
+        else
+          apply(fun, arguments)
+        end
     end
   end
 

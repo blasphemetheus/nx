@@ -146,6 +146,31 @@ defmodule EXLA.Defn.RecomputeCheckpointTest do
     bytes
   end
 
+  defn kept_dot(x, w) do
+    y = recompute_checkpoint([x, w], fn x, w -> Nx.tanh(Nx.dot(x, w)) end, policy: [:dot])
+    first = Nx.sum(y)
+    Nx.sum(y * first)
+  end
+
+  defn kept_dot_plain(x, w) do
+    y = Nx.tanh(Nx.dot(x, w))
+    first = Nx.sum(y)
+    Nx.sum(y * first)
+  end
+
+  describe "recompute_checkpoint/3 with :policy" do
+    test "computes a kept dot once and matches the plain function and its gradient" do
+      {w, _} = Nx.Random.normal(Nx.Random.key(0), shape: {16, 16}, type: :f32)
+      x = Nx.iota({8, 16}, type: :f32) |> Nx.divide(128)
+
+      assert_all_close(kept_dot(x, w), kept_dot_plain(x, w))
+      assert_all_close(Nx.Defn.grad(w, &kept_dot(x, &1)), Nx.Defn.grad(w, &kept_dot_plain(x, &1)))
+
+      assert count(optimized(&kept_dot/2, [x, w]), " dot(") == 1
+      assert count(optimized(&kept_dot/2, [x, w]), " tanh(") == 2
+    end
+  end
+
   describe "recompute_checkpoint/2" do
     test "returns the value of the function" do
       x = Nx.iota({1024}, type: :f32) |> Nx.divide(1024)
