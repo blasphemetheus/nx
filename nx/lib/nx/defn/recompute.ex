@@ -1,0 +1,439 @@
+defmodule Nx.Defn.Recompute do
+  @moduledoc false
+
+  # Chooses which results of a function the gradient should keep and which
+  # it should compute again.
+  #
+  # The gradient reads results of the function it differentiates. Each of
+  # those is kept from the moment the function computes it until the gradient
+  # reads it. A result that is cheap to compute again does not have to be
+  # kept, as long as what it is computed from is kept. The smallest set of
+  # results to keep is a minimum cut:
+  #
+  #   * the source is connected to the inputs of the function and to every
+  #     operation that must not run twice
+  #   * every operation of the gradient is connected to the sink
+  #   * cutting a result costs its size in bytes, and an input costs nothing
+  #     because it is in memory anyway
+  #
+  # This follows the partitioner of functorch's AOTAutograd. There the size
+  # is counted twice for a result that is not an input, since the goal is to
+  # move less memory. Here the goal is to hold less.
+
+  alias Nx.Defn.{Composite, Expr, Tree}
+  alias Nx.Tensor, as: T
+
+  @unary [:exp, :expm1, :log, :log1p, :sigmoid, :cos, :sin, :tan, :cosh, :sinh, :tanh] ++
+           [:acos, :asin, :atan, :acosh, :asinh, :atanh, :sqrt, :rsqrt, :cbrt, :erf, :erfc] ++
+           [:erf_inv, :negate, :abs, :sign, :floor, :ceil, :round, :bitwise_not, :conjugate] ++
+           [:real, :imag, :is_nan, :is_infinity, :logical_not, :as_type]
+
+  @binary [:add, :subtract, :multiply, :divide, :pow, :remainder, :atan2, :min, :max] ++
+            [:quotient, :bitwise_and, :bitwise_or, :bitwise_xor, :left_shift, :right_shift] ++
+            [:equal, :not_equal, :greater, :less, :greater_equal, :less_equal] ++
+            [:logical_and, :logical_or, :logical_xor, :select, :clip]
+
+  @reductions [:sum, :product, :reduce_max, :reduce_min, :all, :any]
+  @inputs [:parameter, :constant, :tensor]
+
+  # Operations that run once whatever the mode: the expensive ones and the
+  # ones with their own scope or a side effect.
+  @never [:dot, :conv, :while, :cond, :block, :fun, :io_call, :runtime_call, :optional] ++
+           [:token, :attach_token]
+
+  @doc """
+  Computes the value and the gradient of `fun` as `Nx.Defn.value_and_grad/2`
+  does, and keeps only the results the minimum cut selects. The gradient
+  computes the others again.
+
+  See `plan/3` for the options.
+  """
+  def value_and_grad(var_or_vars, fun, opts \\ []) when is_function(fun, 1) do
+    Nx.Defn.jit_apply(
+      fn var_or_vars ->
+        seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+        {value, gradients} = Nx.Defn.Grad.transform(var_or_vars, fun, & &1, seed)
+        {value, recompute(value, gradients, opts)}
+      end,
+      [var_or_vars],
+      on_conflict: :reuse
+    )
+  end
+
+  @doc """
+  Plans the gradient of `value` given the expressions of its `gradients`,
+  which were built from `value`.
+
+  Returns a map with:
+
+    * `:read` - the results the operations that depend on the incoming
+      gradient read from the rest of the expression
+    * `:keep` - the results to keep so that everything else in `:read` can
+      be computed again
+    * `:read_bytes` and `:keep_bytes` - their sizes
+
+  The operations that depend on the incoming gradient are the ones computed
+  from the seed `value_and_grad/3` marks. Without a marked seed, they are
+  all the operations that `value` is not computed from.
+
+  ## Options
+
+    * `:mode` - `:conservative` computes again only element-wise operations
+      and reductions. `:aggressive` computes again everything but `dot`,
+      `conv` and operations with a scope or a side effect. Defaults to
+      `:conservative`.
+
+  """
+  def plan(value, gradients, opts \\ []) do
+    plan = cut(value, gradients, opts)
+
+    %{
+      read: Map.values(plan.read),
+      keep: Map.values(plan.keep),
+      read_bytes: plan.read |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
+      keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum()
+    }
+  end
+
+  defp cut(value, gradients, opts) do
+    mode = Keyword.get(opts, :mode, :conservative)
+
+    forward = Composite.reduce(value, %{}, &collect(&1, &2, %{}))
+    backward = Composite.reduce(gradients, %{}, &collect(&1, &2, forward))
+    tangent = tangent(backward)
+
+    # The results some operation of the tangent reads from outside of it.
+    read =
+      for {_id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
+        read ->
+          if is_map_key(tangent, operand.data.id) or input?(operand),
+            do: read,
+            else: Map.put(read, operand.data.id, operand)
+      end
+
+    needed = Enum.reduce(Map.values(read), %{}, &collect(&1, &2, %{}))
+
+    edges =
+      Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
+        input? = input?(node)
+        size = if input?, do: 0, else: bytes(node)
+
+        from_source =
+          if not input? and recomputable?(op, mode),
+            do: [],
+            else: [{:source, {:in, id}, :infinity}]
+
+        to_sink = if is_map_key(read, id), do: [{{:out, id}, :sink, :infinity}], else: []
+
+        from_operands =
+          for operand <- operand_nodes(node), do: {{:out, operand.data.id}, {:in, id}, :infinity}
+
+        [{{:in, id}, {:out, id}, size} | from_source ++ to_sink ++ from_operands]
+      end)
+
+    {_flow, reachable} = min_cut(edges, :source, :sink)
+
+    keep =
+      for {id, node} <- needed,
+          is_map_key(reachable, {:in, id}),
+          not is_map_key(reachable, {:out, id}),
+          not input?(node),
+          into: %{},
+          do: {id, node}
+
+    %{read: read, keep: keep, tangent: tangent}
+  end
+
+  # The operations computed from the marked seed. Without one, every
+  # operation of the gradient.
+  defp tangent(backward) do
+    seeds =
+      for {id, %T{data: %Expr{op: :metadata, args: [_, %{__MODULE__ => :seed}]}}} <- backward,
+          into: %{},
+          do: {id, true}
+
+    if seeds == %{} do
+      backward
+    else
+      {tangent, _memo} =
+        Enum.reduce(backward, {%{}, seeds}, fn {id, node}, {tangent, memo} ->
+          {depends?, memo} = depends_on_seed?(node, backward, memo)
+          {if(depends?, do: Map.put(tangent, id, node), else: tangent), memo}
+        end)
+
+      tangent
+    end
+  end
+
+  defp depends_on_seed?(%T{data: %Expr{id: id}} = node, backward, memo) do
+    case memo do
+      %{^id => depends?} ->
+        {depends?, memo}
+
+      %{} ->
+        {depends?, memo} =
+          Enum.reduce(operand_nodes(node), {false, memo}, fn operand, {depends?, memo} ->
+            if is_map_key(backward, operand.data.id) do
+              {operand_depends?, memo} = depends_on_seed?(operand, backward, memo)
+              {depends? or operand_depends?, memo}
+            else
+              {depends?, memo}
+            end
+          end)
+
+        {depends?, Map.put(memo, id, depends?)}
+    end
+  end
+
+  # Rewrites the gradients so that the tangent computes again what it reads
+  # and the cut does not keep. Each such result is copied once. The copy
+  # reads the kept results and the inputs through a barrier shared with the
+  # tangent operands of the first operation that reads it. A compiler then
+  # cannot merge the copy with the original, nor run it before that
+  # operation could run.
+  defp recompute(value, gradients, opts) do
+    plan = cut(value, gradients, opts)
+
+    {gradients, _acc} =
+      Composite.traverse(gradients, {%{}, %{}}, fn gradient, acc ->
+        if is_map_key(plan.tangent, gradient.data.id),
+          do: rewrite(gradient, plan, acc),
+          else: {gradient, acc}
+      end)
+
+    gradients
+  end
+
+  # The accumulator holds the rewritten operations of the tangent and the
+  # copies made so far, both by the id of the original.
+  defp rewrite(%T{data: %Expr{id: id}} = node, _plan, {rewritten, _copies} = acc)
+       when is_map_key(rewritten, id),
+       do: {%{node | data: Map.fetch!(rewritten, id)}, acc}
+
+  defp rewrite(%T{data: %Expr{id: id}} = node, plan, acc) do
+    {in_tangent, outside} =
+      node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
+
+    {new_in_tangent, {rewritten, copies}} =
+      Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
+
+    again = Enum.reject(outside, &(input?(&1) or is_map_key(plan.keep, &1.data.id)))
+
+    leaves =
+      again
+      |> Enum.reduce(%{}, &leaves(&1, plan, copies, &2))
+      |> Map.values()
+
+    {new_leaves, new_in_tangent} =
+      if leaves == [],
+        do: {[], new_in_tangent},
+        else: (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
+
+    copies =
+      Enum.zip_reduce(leaves, new_leaves, copies, fn old, new, copies ->
+        Map.put(copies, old.data.id, new.data)
+      end)
+
+    {copied, copies} = Enum.map_reduce(again, copies, &copy/2)
+    node = replace_operands(node, Enum.zip(again ++ in_tangent, copied ++ new_in_tangent))
+    {node, {Map.put(rewritten, id, node.data), copies}}
+  end
+
+  # The kept results and inputs that `node` is computed from and that no
+  # earlier copy reads.
+  defp leaves(%T{data: %Expr{id: id, op: op}} = node, plan, copies, leaves) do
+    cond do
+      is_map_key(leaves, id) or is_map_key(copies, id) -> leaves
+      op == :constant -> leaves
+      input?(node) or is_map_key(plan.keep, id) -> Map.put(leaves, id, node)
+      true -> Enum.reduce(operand_nodes(node), leaves, &leaves(&1, plan, copies, &2))
+    end
+  end
+
+  # Copies `node` down to the leaves, which are already in `copies`.
+  defp copy(%T{data: %Expr{id: id, op: op}} = node, copies) do
+    case copies do
+      %{^id => data} ->
+        {%{node | data: data}, copies}
+
+      %{} when op == :constant ->
+        {node, copies}
+
+      %{} ->
+        operands = operand_nodes(node)
+        {copied, copies} = Enum.map_reduce(operands, copies, &copy/2)
+        copied = replace_operands(node, Enum.zip(operands, copied))
+        data = %{copied.data | id: Expr.id()}
+        {%{node | data: data}, Map.put(copies, id, data)}
+    end
+  end
+
+  defp replace_operands(node, replacements) do
+    replacements = Map.new(replacements, fn {operand, new} -> {operand.data.id, new.data} end)
+
+    {args, nil} =
+      Tree.apply_args(node, :scope, nil, fn
+        %T{data: %Expr{id: id}} = arg, nil ->
+          {%{arg | data: Map.get(replacements, id, arg.data)}, nil}
+
+        arg, nil ->
+          {arg, nil}
+      end)
+
+    put_in(node.data.args, args)
+  end
+
+  # Constants and tuples are left out of the barrier.
+  defp barrier(tensors) do
+    through? = fn %T{type: type, data: %Expr{op: op}} ->
+      op != :constant and not match?({:tuple, _}, type)
+    end
+
+    barriered =
+      case Enum.filter(tensors, through?) do
+        [] ->
+          []
+
+        [tensor] ->
+          [Expr.metadata(tensor, %{barrier: true, inspect: :barrier})]
+
+        several ->
+          several
+          |> List.to_tuple()
+          |> Expr.metadata(%{barrier: true, inspect: :barrier})
+          |> Tuple.to_list()
+      end
+
+    {tensors, []} =
+      Enum.map_reduce(tensors, barriered, fn tensor, barriered ->
+        if through?.(tensor) do
+          [%T{data: data} | barriered] = barriered
+          {%{tensor | data: data}, barriered}
+        else
+          {tensor, barriered}
+        end
+      end)
+
+    tensors
+  end
+
+  # An input of the function, or one wrapped in metadata, as the variables of
+  # a gradient are.
+  defp input?(%T{data: %Expr{op: :metadata, args: [%T{} = inner, _]}}), do: input?(inner)
+  defp input?(%T{data: %Expr{op: op}}), do: op in @inputs
+
+  defp recomputable?(op, _mode) when op in @never, do: false
+  defp recomputable?(_op, :aggressive), do: true
+
+  defp recomputable?(op, :conservative),
+    do: op in @unary or op in @binary or op in @reductions or op in [:elem, :metadata]
+
+  defp bytes(%T{type: {:tuple, _}}), do: 0
+  defp bytes(%T{type: {_, bits}, shape: shape}), do: div(Tuple.product(shape) * bits, 8)
+
+  # Collects the nodes `expr` is computed from, by id, and stops at the
+  # nodes in `stop`.
+  defp collect(%T{data: %Expr{id: id}} = expr, nodes, stop) do
+    if is_map_key(nodes, id) or is_map_key(stop, id) do
+      nodes
+    else
+      {_args, nodes} =
+        Tree.apply_args(expr, :scope, Map.put(nodes, id, expr), fn
+          %T{data: %Expr{}} = arg, nodes -> {arg, collect(arg, nodes, stop)}
+          arg, nodes -> {arg, nodes}
+        end)
+
+      nodes
+    end
+  end
+
+  defp operand_nodes(expr) do
+    {_args, operands} =
+      Tree.apply_args(expr, :scope, [], fn
+        %T{data: %Expr{}} = arg, operands -> {arg, [arg | operands]}
+        arg, operands -> {arg, operands}
+      end)
+
+    Enum.uniq_by(operands, & &1.data.id)
+  end
+
+  @doc """
+  Finds a minimum cut between `source` and `sink`.
+
+  `edges` is a list of `{from, to, capacity}` with a non-negative integer or
+  `:infinity` as the capacity. Returns the size of the cut and the vertices
+  on the side of the source, as the keys of a map.
+  """
+  def min_cut(edges, source, sink) do
+    # More than every finite capacity together, so an edge with this capacity
+    # is never the one that limits a path.
+    infinity = 1 + Enum.sum(for {_, _, capacity} <- edges, is_integer(capacity), do: capacity)
+
+    {capacities, neighbours} =
+      Enum.reduce(edges, {%{}, %{}}, fn {from, to, capacity}, {capacities, neighbours} ->
+        capacity = if capacity == :infinity, do: infinity, else: capacity
+
+        capacities =
+          capacities
+          |> Map.update({from, to}, capacity, &(&1 + capacity))
+          |> Map.put_new({to, from}, 0)
+
+        neighbours =
+          neighbours
+          |> Map.update(from, [to], &[to | &1])
+          |> Map.update(to, [from], &[from | &1])
+
+        {capacities, neighbours}
+      end)
+
+    neighbours = Map.new(neighbours, fn {vertex, list} -> {vertex, Enum.uniq(list)} end)
+    augment(capacities, neighbours, source, sink, 0)
+  end
+
+  # Sends flow along a shortest path with room left until there is none.
+  defp augment(capacities, neighbours, source, sink, flow) do
+    reached = shortest_paths(capacities, neighbours, [source], %{source => nil})
+
+    case reached do
+      %{^sink => _} ->
+        path = path(reached, sink, [])
+        room = path |> Enum.map(&Map.fetch!(capacities, &1)) |> Enum.min()
+
+        capacities =
+          Enum.reduce(path, capacities, fn {from, to}, capacities ->
+            capacities
+            |> Map.update!({from, to}, &(&1 - room))
+            |> Map.update!({to, from}, &(&1 + room))
+          end)
+
+        augment(capacities, neighbours, source, sink, flow + room)
+
+      %{} ->
+        {flow, reached}
+    end
+  end
+
+  defp shortest_paths(_capacities, _neighbours, [], reached), do: reached
+
+  defp shortest_paths(capacities, neighbours, frontier, reached) do
+    {next, reached} =
+      Enum.reduce(frontier, {[], reached}, fn from, acc ->
+        Enum.reduce(Map.get(neighbours, from, []), acc, fn to, {next, reached} ->
+          if not is_map_key(reached, to) and Map.fetch!(capacities, {from, to}) > 0 do
+            {[to | next], Map.put(reached, to, from)}
+          else
+            {next, reached}
+          end
+        end)
+      end)
+
+    shortest_paths(capacities, neighbours, next, reached)
+  end
+
+  defp path(reached, vertex, acc) do
+    case Map.fetch!(reached, vertex) do
+      nil -> acc
+      from -> path(reached, from, [{from, vertex} | acc])
+    end
+  end
+end

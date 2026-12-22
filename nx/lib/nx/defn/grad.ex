@@ -4,7 +4,11 @@ defmodule Nx.Defn.Grad do
   alias Nx.Defn.{Composite, Expr, Tree}
   alias Nx.Tensor, as: T
 
-  def transform(to_grad, fun, transform) do
+  def transform(to_grad, fun, transform), do: transform(to_grad, fun, transform, & &1)
+
+  # `seed` receives the gradient of the result with respect to itself, the
+  # expression the backward pass starts from, and returns it, possibly marked.
+  def transform(to_grad, fun, transform, seed) do
     {to_grad, ids} =
       Composite.traverse(to_grad, %{}, fn to_grad, ids ->
         to_grad =
@@ -93,7 +97,7 @@ defmodule Nx.Defn.Grad do
     # ordinary leading dimensions, so a variable that lacks some of the output's
     # vectorized axes gets its gradient summed over them.
     devec_expr = Nx.devectorize(transformed_expr, keep_names: false)
-    grads = %{transformed_expr.data.id => [constant(1.0, devec_expr)]}
+    grads = %{transformed_expr.data.id => [seed.(constant(1.0, devec_expr))]}
 
     {graded, _} =
       Composite.traverse(
