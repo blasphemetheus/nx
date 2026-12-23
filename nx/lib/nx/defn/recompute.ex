@@ -239,7 +239,7 @@ defmodule Nx.Defn.Recompute do
 
   It lists the candidates of `candidates/3` for `value` and `gradients`,
   which are as in `plan/3` and come from `trace/2`, and calls `:measure`
-  with the options of each, lowest estimate first. `:measure` returns the
+  with the options of some of them. `:measure` returns the
   bytes the gradient takes with those options, which for a compiler that
   reports the memory of a program means compiling it:
 
@@ -257,43 +257,43 @@ defmodule Nx.Defn.Recompute do
 
   ## Options
 
-    * `:measure` - required, as above. It may return `{bytes, time}` in
-      place of the bytes, with the time the gradient takes in any unit,
-      which means running it.
+    * `:measure` - required, as above
+    * `:time` - a function that is given the options of a candidate and
+      returns the time its gradient takes, in any unit, which means
+      running it. It is called only for the candidates the memory leaves
+      to choose from: those that fit the budget, or those within
+      `:memory_slack` of the least memory.
     * `:memory_budget` - a number of bytes. The candidates are then
       measured from the highest estimate that fits, which computes the
       least again, towards the lowest, until one is measured to fit. Of
       those measured to fit, the fastest is kept. Without a budget, or
       when none fits, two candidates of each estimate are measured from
       the lowest, and the one that takes the least memory is kept, or
-      with a time the fastest of those within `:memory_slack` of it.
+      with `:time` the fastest of those within `:memory_slack` of it.
     * `:memory_slack` - a fraction of the least memory measured. Defaults
       to `0.05`.
     * `:max_measured` - how many candidates to measure. Defaults to `8`.
 
   Any other option is one of `plan/3` that every candidate starts from.
 
-  When `:measure` returns no time, the fastest of the candidates that fit a
-  budget is taken to be the one that computes the least again, by the count
-  of `plan/3`. That count does not see what the ties cost.
+  Without `:time`, the fastest of the candidates that fit a budget is taken
+  to be the one that computes the least again, by the count of `plan/3`,
+  and of those the one with the gradients left untied, which has cost time
+  wherever it was measured.
 
   Returns a map with the `:options` to pass to `value_and_grad/3`, the
   `:memory` and the `:time` measured for them, and `:measured`, a list of
   `{options, estimate, memory, time}` for every candidate measured. The
-  time is `nil` when `:measure` returned none.
+  time is `nil` for a candidate that was not timed.
   """
   def search(value, gradients, opts) do
     {measure, opts} = Keyword.pop!(opts, :measure)
+    {time, opts} = Keyword.pop(opts, :time)
     {budget, opts} = Keyword.pop(opts, :memory_budget)
     {slack, opts} = Keyword.pop(opts, :memory_slack, 0.05)
     {max_measured, opts} = Keyword.pop(opts, :max_measured, 8)
 
-    measure = fn {options, estimate} ->
-      case measure.(options) do
-        {memory, time} -> {options, estimate, memory, time}
-        memory -> {options, estimate, memory, nil}
-      end
-    end
+    measure = fn {options, estimate} -> {options, estimate, measure.(options)} end
 
     levels = levels(value, gradients, opts)
 
@@ -315,23 +315,30 @@ defmodule Nx.Defn.Recompute do
         else: measure_down(estimated_to_fit, max_measured, budget, measure)
 
     least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
-    timed? = Enum.all?(measured, &elem(&1, 3))
 
     # Without a time there is nothing to give memory up for, but under a
-    # budget, where the candidate that computes the least again is taken to
-    # be the fastest.
+    # budget.
     fits =
       cond do
         budget && least <= budget -> budget
-        timed? -> least * (1 + slack)
+        time -> least * (1 + slack)
         true -> least
       end
+
+    measured =
+      for {options, estimate, memory} <- measured,
+          do: {options, estimate, memory, if(time && memory <= fits, do: time.(options))}
 
     {options, _estimate, memory, time} =
       measured
       |> Enum.filter(&(elem(&1, 2) <= fits))
-      |> Enum.min_by(fn {options, _estimate, memory, time} ->
-        {time || plan(value, gradients, options).again_work, memory}
+      |> Enum.min_by(fn
+        {options, _estimate, memory, nil} ->
+          tied = if options[:tie_gradients], do: 1, else: 0
+          {plan(value, gradients, options).again_work, tied, memory}
+
+        {_options, _estimate, memory, time} ->
+          {time, memory}
       end)
 
     %{options: options, memory: memory, time: time, measured: measured}

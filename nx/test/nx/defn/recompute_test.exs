@@ -364,25 +364,55 @@ defmodule Nx.Defn.RecomputeTest do
     test "search/3 keeps the fastest candidate that fits the budget",
          %{value: value, grads: grads} do
       # Memory falls and time rises with each tie.
-      measure = fn options ->
-        cond do
-          options[:tie_gradients] -> {40, 30}
-          options[:tie_value] -> {50, 20}
-          true -> {100, 10}
-        end
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      time = fn options ->
+        send(self(), {:timed, options})
+        if options[:tie_gradients], do: 30, else: 20
       end
 
-      found = Recompute.search(value, grads, measure: measure, memory_budget: 60)
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 60)
       assert {found.memory, found.time} == {50, 20}
       assert found.options[:tie_value] == true
       refute found.options[:tie_gradients]
 
       # Nothing fits, or no budget: the fastest of those near the least.
-      found = Recompute.search(value, grads, measure: measure, memory_budget: 1)
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 1)
       assert {found.memory, found.time} == {40, 30}
 
-      found = Recompute.search(value, grads, measure: measure, memory_slack: 0.25)
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_slack: 0.25)
       assert {found.memory, found.time} == {50, 20}
+    end
+
+    test "search/3 times only the candidates the memory leaves", %{value: value, grads: grads} do
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      time = fn options ->
+        send(self(), {:timed, options})
+        1
+      end
+
+      found = Recompute.search(value, grads, measure: measure, time: time)
+      timed = for {options, _estimate, _memory, time} <- found.measured, time, do: options
+
+      assert length(found.measured) == 8
+      assert length(timed) == 4
+      assert Enum.all?(timed, & &1[:tie_gradients])
+      for _ <- 1..4, do: assert_received({:timed, _options})
+      refute_received {:timed, _options}
+    end
+
+    test "search/3 without a time keeps the gradients untied when both fit",
+         %{value: value, grads: grads} do
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: 60, max_measured: 2)
+      assert found.memory == 50
+      assert found.time == nil
+      refute found.options[:tie_gradients]
+
+      # Without a budget the least memory is kept.
+      assert Recompute.search(value, grads, measure: measure).memory == 40
     end
 
     test "search/3 with a budget measures from the plan that computes the least again",
@@ -393,7 +423,7 @@ defmodule Nx.Defn.RecomputeTest do
       budget = round(1.5 * (Enum.min(estimates) + Enum.max(estimates)))
 
       found = Recompute.search(value, grads, measure: measure, memory_budget: budget)
-      [{_options, first, _memory, nil} | _] = found.measured
+      [{_options, first, _memory, _time} | _] = found.measured
 
       # It starts at the highest estimate under the budget and ends at the
       # highest that fits when doubled.
