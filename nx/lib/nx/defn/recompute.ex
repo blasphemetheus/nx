@@ -106,6 +106,8 @@ defmodule Nx.Defn.Recompute do
     * `:keep` - the results to keep so that everything else in `:read` can
       be computed again
     * `:read_bytes` and `:keep_bytes` - their sizes
+    * `:estimated_peak` - an estimate, in bytes, of the most memory the
+      results of the function take while the gradient runs
 
   The operations that depend on the incoming gradient are the ones computed
   from the seed `value_and_grad/3` marks. Without a marked seed, they are
@@ -149,6 +151,16 @@ defmodule Nx.Defn.Recompute do
       `conv` and makes one copy per reader of everything else. Defaults to
       `:shared`.
 
+    * `:memory_budget` - a number of bytes. After the cut, kept results
+      are dropped one at a time until `:estimated_peak` fits, or until no
+      single drop lowers it. Results marked with `keep/1` and those of
+      operations with a scope or a side effect are never dropped. The
+      estimate counts the kept results and the results of operations such
+      as `dot` that are computed again, each for as long as the gradient
+      needs it, taking the gradient to read the function from its last
+      operation to its first. It does not count the gradient's own
+      results, so the program takes more than the budget.
+
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
     * `:ban_reductions` - keeps a result under a quarter of the size of its
@@ -176,7 +188,8 @@ defmodule Nx.Defn.Recompute do
       again: again,
       read_bytes: plan.read |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
       keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
-      again_work: again |> Enum.map(&work/1) |> Enum.sum()
+      again_work: again |> Enum.map(&work/1) |> Enum.sum(),
+      estimated_peak: plan.estimated_peak
     }
   end
 
@@ -324,8 +337,120 @@ defmodule Nx.Defn.Recompute do
           into: %{},
           do: {id, node}
 
-    %{read: read, keep: keep, tangent: tangent, forward: forward, backward: backward}
+    depths = Enum.reduce(Map.values(needed), %{}, &depth/2)
+    estimate = %{read: read, needed: needed, depths: depths}
+
+    keep =
+      case opts[:memory_budget] do
+        nil ->
+          keep
+
+        budget ->
+          fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
+          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate)
+      end
+
+    %{
+      read: read,
+      keep: keep,
+      tangent: tangent,
+      forward: forward,
+      backward: backward,
+      estimated_peak: estimated_peak(keep, estimate)
+    }
   end
+
+  # The number of operations between the inputs and `node`. The gradient
+  # reads the results of the function from the deepest to the shallowest.
+  defp depth(%T{data: %Expr{id: id}} = node, depths) do
+    if is_map_key(depths, id) do
+      depths
+    else
+      operands = operand_nodes(node)
+      depths = Enum.reduce(operands, depths, &depth/2)
+      deepest = operands |> Enum.map(&Map.fetch!(depths, &1.data.id)) |> Enum.max(fn -> -1 end)
+      Map.put(depths, id, deepest + 1)
+    end
+  end
+
+  # Drops kept results, one at a time, until the estimate fits the budget
+  # or no single drop lowers it. Each time it drops the one that lowers the
+  # estimate most, and among those the cheapest to compute again.
+  defp within_budget(keep, peak, budget, _fixed, _estimate) when peak <= budget, do: keep
+
+  defp within_budget(keep, peak, budget, fixed, estimate) do
+    best =
+      for {id, node} <- keep, not is_map_key(fixed, id), node.data.op not in @scoped do
+        {estimated_peak(Map.delete(keep, id), estimate), work(node), id}
+      end
+      |> Enum.min(fn -> nil end)
+
+    case best do
+      {new_peak, _work, id} when new_peak < peak ->
+        within_budget(Map.delete(keep, id), new_peak, budget, fixed, estimate)
+
+      _ ->
+        keep
+    end
+  end
+
+  # An estimate of the most memory the results of the function take while
+  # the gradient runs, in bytes, or `:infinity` when `keep` would have an
+  # operation with a scope or a side effect run again.
+  #
+  # The gradient reads results from the deepest to the shallowest. A kept
+  # result is held until the shallowest read that needs it. A result
+  # computed again is held from the deepest read that needs it to the
+  # shallowest, and only those of operations a compiler does not merge into
+  # their reader are counted.
+  defp estimated_peak(keep, %{read: read, needed: needed, depths: depths}) do
+    start = for {id, _node} <- read, into: %{}, do: {id, {depths[id], depths[id]}}
+
+    # The shallowest and the deepest read that reach each result through
+    # results that are not kept.
+    spans =
+      needed
+      |> Map.values()
+      |> Enum.sort_by(&(-Map.fetch!(depths, &1.data.id)))
+      |> Enum.reduce(start, fn %T{data: %Expr{id: id}} = node, spans ->
+        case spans do
+          %{^id => {low, high}} when not is_map_key(keep, id) ->
+            Enum.reduce(operand_nodes(node), spans, fn operand, spans ->
+              Map.update(spans, operand.data.id, {low, high}, fn {other_low, other_high} ->
+                {min(low, other_low), max(high, other_high)}
+              end)
+            end)
+
+          %{} ->
+            spans
+        end
+      end)
+
+    held =
+      for {id, {low, high}} <- spans, node = Map.fetch!(needed, id), not input?(node) do
+        cond do
+          is_map_key(keep, id) -> {low, :infinity, bytes(node)}
+          node.data.op in @scoped -> :scoped
+          merged_or_view?(node) -> {low, high, 0}
+          true -> {low, high, bytes(node)}
+        end
+      end
+
+    if :scoped in held do
+      :infinity
+    else
+      held
+      |> Enum.flat_map(fn {low, _high, _bytes} -> [low] end)
+      |> Enum.uniq()
+      |> Enum.map(fn at ->
+        Enum.sum(for {low, high, bytes} <- held, low <= at and at <= high, do: bytes)
+      end)
+      |> Enum.max(fn -> 0 end)
+    end
+  end
+
+  defp merged_or_view?(%T{data: %Expr{op: op}}),
+    do: op in @unary or op in @binary or op in @reductions or op in @views
 
   # The operations computed from the marked seed. Without one, every
   # operation of the gradient.

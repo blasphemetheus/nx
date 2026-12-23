@@ -227,6 +227,70 @@ defmodule Nx.Defn.RecomputeTest do
     end
   end
 
+  defn four_layers(x, w) do
+    value_and_grad(w, fn w ->
+      x
+      |> Nx.dot(w[0])
+      |> Nx.tanh()
+      |> Nx.dot(w[1])
+      |> Nx.tanh()
+      |> Nx.dot(w[2])
+      |> Nx.tanh()
+      |> Nx.dot(w[3])
+      |> Nx.tanh()
+      |> Nx.sum()
+    end)
+  end
+
+  describe "plan/3 with :memory_budget" do
+    setup do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&four_layers/2).(x, w)
+      %{value: value, grads: grads}
+    end
+
+    # Each dot is 128 bytes and the cut keeps the four of them.
+    test "changes nothing when the estimate already fits", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      assert Enum.count(plan.keep, &(&1.data.op == :dot)) == 4
+      assert plan.estimated_peak >= 4 * 128
+
+      assert Recompute.plan(value, grads, memory_budget: plan.estimated_peak).keep == plan.keep
+    end
+
+    test "drops kept dots until the estimate fits", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      budget = plan.estimated_peak - 128
+
+      smaller = Recompute.plan(value, grads, memory_budget: budget)
+      assert smaller.estimated_peak <= budget
+      assert Enum.count(smaller.keep, &(&1.data.op == :dot)) == 3
+      assert Enum.count(smaller.again, &(&1.data.op == :dot)) == 1
+    end
+
+    # A dot computed again is held while the gradient needs it, so dropping
+    # more than half of them does not lower the estimate.
+    test "stops when no single drop lowers the estimate", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      smallest = Recompute.plan(value, grads, memory_budget: 0)
+
+      assert smallest.estimated_peak < plan.estimated_peak
+      assert smallest.estimated_peak > 0
+      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 2
+      assert Recompute.plan(value, grads, memory_budget: 1).keep == smallest.keep
+    end
+
+    test "never drops a result marked with keep/1" do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&first_tanh_kept/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads, memory_budget: 0)
+      assert :tanh in ops(plan.keep)
+    end
+  end
+
   defp gelu_layers(x, {w1, w2}) do
     gelu = fn h ->
       Nx.multiply(h, Nx.multiply(0.5, Nx.add(1.0, Nx.erf(Nx.divide(h, 1.4142135)))))
@@ -331,6 +395,22 @@ defmodule Nx.Defn.RecomputeTest do
 
       for opts <- [[], [mode: :aggressive], [recompute_price: 0.4, copies: :auto]] do
         {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, marked, opts)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 under a memory budget", %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      for budget <- [0, 100, 1000], copies <- [:shared, :auto] do
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1),
+            memory_budget: budget,
+            copies: copies
+          )
+
         Nx.Testing.assert_all_close(new_value, value)
         Nx.Testing.assert_all_close(new_grad1, grad1)
         Nx.Testing.assert_all_close(new_grad2, grad2)
