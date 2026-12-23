@@ -54,6 +54,12 @@ defmodule Nx.Defn.RecomputeTest do
     end)
   end
 
+  defn cosine_then_tanh(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Nx.cos() |> Nx.tanh() |> Nx.dot(w2) |> Nx.sum()
+    end)
+  end
+
   describe "plan/3" do
     test "keeps nothing when everything the gradient reads is cheap to compute from the inputs" do
       t = Nx.iota({1000}, type: :f32)
@@ -90,6 +96,72 @@ defmodule Nx.Defn.RecomputeTest do
         assert Enum.all?(plan.keep, &(&1.data.op == :dot))
         assert plan.keep_bytes <= plan.read_bytes
       end
+    end
+  end
+
+  describe "plan/3 with :recompute_price" do
+    setup do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
+      %{value: value, grads: grads}
+    end
+
+    test "keeps only the inputs at a price of zero", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads, recompute_price: 0)
+      assert plan.keep == []
+      assert :dot in ops(plan.again)
+    end
+
+    test "keeps everything the gradient reads at a high price", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads, recompute_price: 10.0)
+      assert plan.again == []
+      assert ops(plan.keep) == ops(plan.read)
+    end
+
+    # Keeping a result costs its 40,000 bytes. Computing the dot again moves
+    # 100 times that and the cosine twice, so at 0.4 the dot is kept and the
+    # cosine of it is computed again.
+    test "computes again what is cheap for its size in between" do
+      t = Nx.iota({100, 100}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&two_cosines_of_dot/2).(t, t)
+
+      plan = Recompute.plan(value, grads, recompute_price: 0.4)
+      assert ops(plan.keep) == [:dot]
+      assert ops(plan.again) == [:cos]
+    end
+
+    test "never keeps an element-wise result with merged_keep_cost: :infinity",
+         %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads, recompute_price: 10.0, merged_keep_cost: :infinity)
+      assert Enum.all?(plan.keep, &(&1.data.op == :dot))
+      assert :tanh in ops(plan.again)
+    end
+
+    test "keeps an element-wise result less readily as merged_keep_cost grows",
+         %{value: value, grads: grads} do
+      keeps_tanh? = fn cost ->
+        plan = Recompute.plan(value, grads, recompute_price: 0.6, merged_keep_cost: cost)
+        :tanh in ops(plan.keep)
+      end
+
+      assert keeps_tanh?.(1)
+      refute keeps_tanh?.(4)
+    end
+
+    test "whole_recomputations keeps an element-wise result only next to a dot" do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&cosine_then_tanh/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads, recompute_price: 10.0)
+      assert :tanh in ops(plan.keep)
+
+      # The cosine reads the dot, the tanh reads the cosine.
+      plan = Recompute.plan(value, grads, recompute_price: 10.0, whole_recomputations: true)
+      refute :tanh in ops(plan.keep)
+      assert :tanh in ops(plan.again)
+      assert Enum.all?(plan.keep, &(&1.data.op in [:dot, :cos]))
     end
   end
 
@@ -133,6 +205,50 @@ defmodule Nx.Defn.RecomputeTest do
       Nx.Testing.assert_all_close(new_value, value)
       Nx.Testing.assert_all_close(new_grad_a, grad_a)
       Nx.Testing.assert_all_close(new_grad_b, grad_b)
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 for every price and way of copying",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      for price <- [0, 0.003, 0.4, 10.0],
+          copies <- [:shared, :per_reader, :auto],
+          extra <- [[], [whole_recomputations: true], [merged_keep_cost: :infinity]] do
+        opts = [recompute_price: price, copies: copies] ++ extra
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), opts)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    # At a price of zero the dots are computed again too. Several operations
+    # of the gradient read the first one.
+    test "copies: :per_reader repeats a dot that :shared and :auto compute again once",
+         %{x: x, w1: w1, w2: w2} do
+      dots = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" dot ") |> length()
+      end
+
+      shared = dots.(recompute_price: 0, copies: :shared)
+      assert dots.(recompute_price: 0, copies: :auto) == shared
+      assert dots.(recompute_price: 0, copies: :per_reader) > shared
+    end
+
+    test "copies: :auto repeats an element-wise operation that :shared computes again once",
+         %{x: x, w1: w1, w2: w2} do
+      erfs = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" erf ") |> length()
+      end
+
+      assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
     end
 
     test "copies what it computes again and ties the copies with a barrier", %{
