@@ -167,6 +167,14 @@ defmodule Nx.Defn.Recompute do
       `:spread` drops, among those that lower the estimate, the one that
       leaves the least to compute again at any one point of the gradient,
       which on a stack of layers is every second one.
+    * `:tie_value` - makes the gradient wait for the value of the function,
+      by a barrier around the first operations of the gradient. A compiler
+      may otherwise compute the value last and hold what it reads until
+      then. Defaults to `false`.
+    * `:tie_gradients` - makes each operation of the gradient wait for the
+      `dot`s that read the same operand and give a smaller result, such as
+      the gradient of the weights of a layer, so that they run first and
+      what they read is released. Defaults to `false`.
     * `:recompute_overhead` - a number of results. The estimate of
       `:memory_budget` adds this many times the largest result computed
       again to each point of the gradient at which one is held, for what a
@@ -652,6 +660,22 @@ defmodule Nx.Defn.Recompute do
     default = if opts[:memory_budget], do: :auto, else: :shared
     plan = value |> cut(gradients, opts) |> Map.put(:copies, Keyword.get(opts, :copies, default))
 
+    tangent_users =
+      for {_id, user} <- plan.tangent,
+          operand <- operand_nodes(user),
+          is_map_key(plan.tangent, operand.data.id),
+          reduce: %{} do
+        users -> Map.update(users, operand.data.id, [user], &[user | &1])
+      end
+
+    plan =
+      Map.merge(plan, %{
+        value: value,
+        tangent_users: tangent_users,
+        tie_value: Keyword.get(opts, :tie_value, false),
+        tie_gradients: Keyword.get(opts, :tie_gradients, false)
+      })
+
     {gradients, _acc} =
       Composite.traverse(gradients, {%{}, %{}}, fn gradient, acc ->
         if is_map_key(plan.tangent, gradient.data.id),
@@ -672,8 +696,34 @@ defmodule Nx.Defn.Recompute do
     {in_tangent, others} =
       node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
 
+    {new_in_tangent, acc} = Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
+
+    # With :tie_gradients, an operand also read by a `dot` whose result is
+    # smaller than it, such as the gradient of the weights of a layer, is
+    # read through a barrier with that result. The `dot` then runs before
+    # this operation and what it reads can be released.
     {new_in_tangent, {rewritten, shared}} =
-      Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
+      if plan.tie_gradients and not releases?(node, plan) do
+        in_tangent
+        |> Enum.zip(new_in_tangent)
+        |> Enum.map_reduce(acc, fn {operand, new_operand}, acc ->
+          others =
+            plan.tangent_users
+            |> Map.get(operand.data.id, [])
+            |> Enum.filter(&(&1.data.id != id and releases?(&1, plan)))
+            |> Enum.filter(fn other ->
+              other
+              |> operand_nodes()
+              |> Enum.filter(&is_map_key(plan.tangent, &1.data.id))
+              |> Enum.all?(&(&1.data.id == operand.data.id))
+            end)
+
+          {new_others, acc} = Enum.map_reduce(others, acc, &rewrite(&1, plan, &2))
+          {(new_others ++ [new_operand]) |> barrier() |> List.last(), acc}
+        end)
+      else
+        {new_in_tangent, acc}
+      end
 
     # With one copy per reader, an operation starts from no copies and
     # those it makes are not handed on. With :auto only the copies of
@@ -718,8 +768,28 @@ defmodule Nx.Defn.Recompute do
       end
 
     node = replace_operands(node, Enum.zip(in_tangent ++ others, new_in_tangent ++ new_others))
+
+    # With :tie_value, the first operations of the gradient, which read
+    # only the seed, are read through a barrier with the value of the
+    # function. The value is then computed before the gradient goes on.
+    node =
+      if plan.tie_value and in_tangent != [] and Enum.all?(in_tangent, &constant?/1) and
+           not constant?(node),
+         do: [plan.value, node] |> barrier() |> List.last(),
+         else: node
+
     {node, {Map.put(rewritten, id, node.data), copies}}
   end
+
+  # A `dot` or `conv` of the gradient with a result smaller than an operand
+  # of it that depends on the seed.
+  defp releases?(%T{data: %Expr{op: op}} = node, plan) when op in [:dot, :conv] do
+    node
+    |> operand_nodes()
+    |> Enum.any?(&(is_map_key(plan.tangent, &1.data.id) and bytes(&1) > bytes(node)))
+  end
+
+  defp releases?(_node, _plan), do: false
 
   defp again(%T{data: %Expr{id: id}} = node, plan, {again, seen} = acc) do
     cond do

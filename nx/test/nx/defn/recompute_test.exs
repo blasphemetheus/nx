@@ -458,6 +458,32 @@ defmodule Nx.Defn.RecomputeTest do
       assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
     end
 
+    test "matches Nx.Defn.value_and_grad/2 with the value and the gradients tied",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      barriers = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split("barrier") |> length()
+      end
+
+      for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]],
+          ties <- [
+            [tie_value: true],
+            [tie_gradients: true],
+            [tie_value: true, tie_gradients: true]
+          ] do
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), base ++ ties)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+        assert barriers.(base ++ ties) > barriers.(base)
+      end
+    end
+
     test "a memory budget makes copies: :auto the default", %{x: x, w1: w1, w2: w2} do
       erfs = fn opts ->
         fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
