@@ -166,6 +166,10 @@ defmodule Nx.Defn.Recompute do
       `:spread` drops, among those that lower the estimate, the one that
       leaves the least to compute again at any one point of the gradient,
       which on a stack of layers is every second one.
+    * `:recompute_overhead` - a number of results. The estimate of
+      `:memory_budget` adds this many times the largest result computed
+      again to each point of the gradient at which one is held, for what a
+      compiler holds next to it. Defaults to `0`.
     * `:budget_flat_drops` - how many drops in a row `:memory_budget` may
       make that leave the estimate as it is, in case a later one lowers
       it. They are undone when none does. Defaults to `0`.
@@ -365,7 +369,8 @@ defmodule Nx.Defn.Recompute do
       needed: needed,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
-      gradient: gradient_held(tangent, steps, readers)
+      gradient: gradient_held(tangent, steps, readers),
+      overhead: Keyword.get(opts, :recompute_overhead, 0)
     }
 
     keep =
@@ -526,7 +531,10 @@ defmodule Nx.Defn.Recompute do
   #
   # Returns the estimate and the part of it that is computed again, each
   # the most at any one step.
-  defp estimated_peaks(keep, %{needed: needed, depths: depths, steps: steps, gradient: gradient}) do
+  defp estimated_peaks(keep, estimate) do
+    %{needed: needed, depths: depths, steps: steps, gradient: gradient, overhead: overhead} =
+      estimate
+
     # The first and the last step that reach each result through results
     # that are not kept.
     spans =
@@ -563,18 +571,21 @@ defmodule Nx.Defn.Recompute do
     else
       again = for {:again, span} <- held, do: span
       kept = for {:kept, span} <- held, do: span
-      {most_at_once(kept ++ again ++ gradient), most_at_once(again)}
+      {most_at_once(kept ++ again ++ gradient, again, overhead), most_at_once(again, [], 0)}
     end
   end
 
   defp estimated_peak(keep, estimate), do: keep |> estimated_peaks(estimate) |> elem(0)
 
-  defp most_at_once(held) do
+  # The most `held` takes at any one step. A step at which a result of
+  # `again` is held takes `overhead` times the largest such result more.
+  defp most_at_once(held, again, overhead) do
     held
     |> Enum.flat_map(fn {low, _high, _bytes} -> [low] end)
     |> Enum.uniq()
     |> Enum.map(fn at ->
-      Enum.sum(for {low, high, bytes} <- held, low <= at and at <= high, do: bytes)
+      alive = fn spans -> for {low, high, bytes} <- spans, low <= at and at <= high, do: bytes end
+      Enum.sum(alive.(held)) + round(overhead * Enum.max(alive.(again), fn -> 0 end))
     end)
     |> Enum.max(fn -> 0 end)
   end

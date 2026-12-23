@@ -345,6 +345,23 @@ defmodule Nx.Defn.RecomputeTest do
       end
     end
 
+    test "drops less with :recompute_overhead" do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+      dots = fn plan -> Enum.count(plan.keep, &(&1.data.op == :dot)) end
+
+      plain = Recompute.plan(value, grads, memory_budget: 0)
+      careful = Recompute.plan(value, grads, memory_budget: 0, recompute_overhead: 3.0)
+
+      assert dots.(careful) > dots.(plain)
+      assert careful.estimated_peak > plain.estimated_peak
+
+      # Nothing is computed again without a budget, so nothing is added.
+      assert Recompute.plan(value, grads, recompute_overhead: 3.0).estimated_peak ==
+               Recompute.plan(value, grads).estimated_peak
+    end
+
     test "never drops a result marked with keep/1" do
       x = Nx.iota({8, 4}, type: :f32)
       w = Nx.iota({4, 4}, type: :f32)
