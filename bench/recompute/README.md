@@ -42,6 +42,17 @@ Two findings about XLA, checked against the XLA of a JAX nightly
     `XLA_FLAGS="--xla_gpu_autotune_level=0 --xla_gpu_memory_limit_slop_factor=3"`
     it takes 2030.0 MB against 1224.7 MB by default, and XLA warns that it
     "only reduced to 2.03GiB, down from 1.17GiB originally".
+  * `jax/remat_increase.py 28 1024 262144` - the same without running the
+    program, so it can be larger than the device. With
+    `XLA_FLAGS=--xla_gpu_autotune_level=0` and the default limit it takes
+    56336 MiB, and 29712 MiB with
+    `--xla_disable_hlo_passes=rematerialization` added. With the autotuner on
+    the figures change from one compilation to the next at this size.
+  * `jax/schedule.py DUMP.txt` - lists the scheduled program of a dump made
+    with `--xla_dump_to=DIR --xla_dump_hlo_as_text
+    --xla_dump_hlo_pass_re=remat`, with the memory live at each instruction.
+  * `drafts/xla_rematerialization_raises_memory.md` - a report of the first
+    finding, not posted.
   * `jax/load.py jax/programs/*.mlir` - compiles the programs of
     `mc_export.exs`. They compute the same and differ by barriers that fix an
     order: 1275.1 MB untied, 889.2 MB with the value tied, 708.8 MB with both
