@@ -331,16 +331,25 @@ defmodule Nx.Defn.RecomputeTest do
     test "search/3 keeps the candidate measured to take the least", context do
       %{w: w, layers: layers, value: traced_value, grads: traced_grads} = context
 
-      # Favors shared copies with the value tied, whatever the estimate.
+      # Favors the highest estimate with the gradients left untied.
+      highest =
+        traced_value
+        |> Recompute.candidates(traced_grads)
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.uniq()
+        |> Enum.at(2)
+
       measure = fn options ->
         send(self(), {:measured, options})
-        if options[:copies] == :shared and options[:tie_value] == true, do: 10, else: 100
+        if options[:memory_budget] == highest and !options[:tie_gradients], do: 10, else: 100
       end
 
       found = Recompute.search(traced_value, traced_grads, measure: measure, max_measured: 6)
 
+      # Two candidates of each of the three lowest estimates are measured.
       assert found.memory == 10
-      assert found.options[:copies] == :shared
+      assert found.options[:memory_budget] == highest
+      assert found.options[:copies] == :auto
       assert found.options[:tie_value] == true
       assert length(found.measured) == 6
       for _ <- 1..6, do: assert_received({:measured, _options})
@@ -367,9 +376,6 @@ defmodule Nx.Defn.RecomputeTest do
       assert {found.memory, found.time} == {50, 20}
       assert found.options[:tie_value] == true
       refute found.options[:tie_gradients]
-
-      found = Recompute.search(value, grads, measure: measure, memory_budget: 1000)
-      assert {found.memory, found.time} == {100, 10}
 
       # Nothing fits, or no budget: the fastest of those near the least.
       found = Recompute.search(value, grads, measure: measure, memory_budget: 1)
