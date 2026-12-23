@@ -46,5 +46,10 @@ Two findings about XLA, checked against the XLA of a JAX nightly
     `mc_export.exs`. They compute the same and differ by barriers that fix an
     order: 1275.1 MB untied, 889.2 MB with the value tied, 708.8 MB with both
     ties, so the scheduler passes over an order that takes less.
-  * `jax/gelu_order.py` and `jax/gelu_recompute.py` - two smaller programs
-    written by hand that do not show the second finding.
+  * `jax/gelu_kept_sums.py 3 1024 32768 1 tuple` - the second finding in
+    JAX alone, written after the program of `mc_export.exs`: 822.1 MB, and
+    553.6 MB with the value tied. It shows when the gradients of the layers
+    are separate outputs or are added, and not when they are stacked.
+  * `jax/gelu_order.py`, `jax/gelu_recompute.py` and
+    `jax/gelu_checkpoint.py` - three programs written by hand that do not
+    show the second finding.

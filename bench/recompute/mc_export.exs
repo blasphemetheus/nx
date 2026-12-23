@@ -5,7 +5,9 @@ Code.require_file("mc_models.exs", __DIR__)
 
 [out] = System.argv()
 File.mkdir_p!(out)
-{layers, width, batch} = {8, 1024, 32768}
+layers = String.to_integer(System.get_env("LAYERS", "8"))
+budget = String.to_integer(System.get_env("BUDGET", "570425344"))
+{width, batch} = {1024, 32768}
 Nx.default_backend({EXLA.Backend, client: :cuda})
 
 rand = fn shape, seed, scale ->
@@ -15,7 +17,7 @@ end
 params = %{w: rand.({layers, width, width}, 1, 0.03)}
 x = rand.({batch, width}, 2, 1.0)
 loss = fn p, x -> Models.loss(x, p, layers, &Models.dense_gelu/3) end
-plan = [memory_budget: 570_425_344, copies: :auto]
+plan = [memory_budget: budget, copies: :auto]
 
 programs = [
   plain: fn p, x -> Nx.Defn.value_and_grad(p, &loss.(&1, x)) end,
