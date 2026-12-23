@@ -458,6 +458,18 @@ defmodule Nx.Defn.RecomputeTest do
       assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
     end
 
+    test "a memory budget makes copies: :auto the default", %{x: x, w1: w1, w2: w2} do
+      erfs = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" erf ") |> length()
+      end
+
+      budget = [recompute_price: 0, memory_budget: 1_000_000]
+      assert erfs.(budget) == erfs.(budget ++ [copies: :auto])
+      assert erfs.(budget) > erfs.(budget ++ [copies: :shared])
+    end
+
     test "matches Nx.Defn.value_and_grad/2 with results marked by keep/1 and recompute/1",
          %{x: x, w1: w1, w2: w2} do
       marked = fn {w1, w2} ->

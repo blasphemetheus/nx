@@ -149,7 +149,8 @@ defmodule Nx.Defn.Recompute do
       `:per_reader` makes one copy for each of them, so nothing is held
       and the work is repeated. `:auto` shares the copies of `dot` and
       `conv` and makes one copy per reader of everything else. Defaults to
-      `:shared`.
+      `:shared`, and to `:auto` with a `:memory_budget`, whose estimate
+      takes an element-wise result computed again to be held by no one.
 
     * `:memory_budget` - a number of bytes. After the cut, kept results
       are dropped one at a time until `:estimated_peak` fits, or until no
@@ -559,10 +560,17 @@ defmodule Nx.Defn.Recompute do
       for {id, {low, high}} <- spans, node = Map.fetch!(needed, id), not input?(node) do
         cond do
           # Held from the function, before the first step of the gradient.
-          is_map_key(keep, id) -> {:kept, {-1, high, bytes(node)}}
-          node.data.op in @scoped -> :scoped
-          merged_or_view?(node) -> {:again, {low, high, 0}}
-          true -> {:again, {low, high, bytes(node)}}
+          is_map_key(keep, id) ->
+            {:kept, {-1, high, bytes(node)}}
+
+          node.data.op in @scoped ->
+            :scoped
+
+          merged_or_view?(node) ->
+            {:again, {low, high, 0}}
+
+          true ->
+            {:again, {low, high, bytes(node)}}
         end
       end
 
@@ -641,7 +649,8 @@ defmodule Nx.Defn.Recompute do
   # cannot merge the copy with the original, nor run it before that
   # operation could run.
   defp recompute(value, gradients, opts) do
-    plan = value |> cut(gradients, opts) |> Map.put(:copies, Keyword.get(opts, :copies, :shared))
+    default = if opts[:memory_budget], do: :auto, else: :shared
+    plan = value |> cut(gradients, opts) |> Map.put(:copies, Keyword.get(opts, :copies, default))
 
     {gradients, _acc} =
       Composite.traverse(gradients, {%{}, %{}}, fn gradient, acc ->
