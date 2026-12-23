@@ -165,6 +165,68 @@ defmodule Nx.Defn.RecomputeTest do
     end
   end
 
+  defn first_dot_recomputed(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Recompute.recompute() |> Nx.tanh() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+    end)
+  end
+
+  defn first_tanh_kept(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Nx.tanh() |> Recompute.keep() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+    end)
+  end
+
+  describe "plan/3 with keep/1 and recompute/1" do
+    setup do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      %{x: x, w: w}
+    end
+
+    test "keeps both dots and computes both tanh again without marks", %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.keep) == [:dot, :dot]
+      assert ops(plan.again) == [:tanh, :tanh]
+    end
+
+    # The gradient then needs the tanh of it, which is kept or computed
+    # again from the inputs through the dot.
+    test "never keeps a dot marked with recompute/1, whatever the mode or the price",
+         %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&first_dot_recomputed/3).(x, w, w)
+
+      for opts <- [[], [mode: :aggressive], [recompute_price: 0.4], [recompute_price: 10.0]] do
+        plan = Recompute.plan(value, grads, opts)
+        assert Enum.count(plan.keep, &(&1.data.op == :dot)) <= 1
+
+        assert Enum.count(plan.keep, &(&1.data.op == :dot)) +
+                 Enum.count(plan.keep, &(&1.data.op == :tanh)) >= 1
+      end
+
+      # Nothing else may be kept in its place when element-wise results are
+      # never kept, so the dot runs again.
+      plan = Recompute.plan(value, grads, recompute_price: 10.0, merged_keep_cost: :infinity)
+      assert ops(plan.keep) == [:dot]
+      assert Enum.count(plan.again, &(&1.data.op == :dot)) == 1
+    end
+
+    # With the tanh kept, the gradient needs neither the dot before it nor
+    # another run of the tanh.
+    test "keeps a tanh marked with keep/1", %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&first_tanh_kept/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.keep) == [:dot, :tanh]
+      # The mark is a node of its own and counts as computed again.
+      assert ops(plan.again) == [:metadata, :tanh]
+
+      plan = Recompute.plan(value, grads, recompute_price: 0)
+      assert ops(plan.keep) == [:tanh]
+    end
+  end
+
   defp gelu_layers(x, {w1, w2}) do
     gelu = fn h ->
       Nx.multiply(h, Nx.multiply(0.5, Nx.add(1.0, Nx.erf(Nx.divide(h, 1.4142135)))))
@@ -249,6 +311,36 @@ defmodule Nx.Defn.RecomputeTest do
       end
 
       assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 with results marked by keep/1 and recompute/1",
+         %{x: x, w1: w1, w2: w2} do
+      marked = fn {w1, w2} ->
+        x
+        |> Nx.dot(w1)
+        |> Recompute.recompute()
+        |> Nx.tanh()
+        |> Recompute.keep()
+        |> Nx.dot(w2)
+        |> Recompute.recompute()
+        |> Nx.tanh()
+        |> Nx.sum()
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, marked)
+
+      for opts <- [[], [mode: :aggressive], [recompute_price: 0.4, copies: :auto]] do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, marked, opts)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "keep/1 and recompute/1 return a tensor that is not an expression as it is" do
+      t = Nx.tensor([1.0, 2.0])
+      assert Recompute.keep(t) == t
+      assert Recompute.recompute(t) == t
     end
 
     test "copies what it computes again and ties the copies with a barrier", %{

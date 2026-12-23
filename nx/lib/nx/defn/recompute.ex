@@ -20,6 +20,8 @@ defmodule Nx.Defn.Recompute do
   # is counted twice for a result that is not an input, since the goal is to
   # move less memory. Here the goal is to hold less.
 
+  import Nx.Defn, only: [deftransform: 2]
+
   alias Nx.Defn.{Composite, Expr, Tree}
   alias Nx.Tensor, as: T
 
@@ -62,6 +64,36 @@ defmodule Nx.Defn.Recompute do
       on_conflict: :reuse
     )
   end
+
+  @doc """
+  Marks `tensor` as a result `value_and_grad/3` never computes again.
+
+  If the gradient needs it, or anything computed from it, it is kept. Has
+  no effect outside of `value_and_grad/3`.
+  """
+  deftransform keep(tensor), do: tag(tensor, :keep)
+
+  @doc """
+  Marks `tensor` as a result `value_and_grad/3` never keeps.
+
+  If the gradient needs it, it is computed again from the results that are
+  kept, whatever the mode or the price say about its operation. The results
+  computed from it may still be kept in its place. Has no
+  effect outside of `value_and_grad/3`, nor on an operation with a scope or
+  a side effect, which runs once.
+
+      # Keeps the result of every second layer
+      Enum.reduce(0..7, x, fn i, x ->
+        h = Nx.dot(x, w[i])
+        h = if rem(i, 2) == 1, do: h, else: Nx.Defn.Recompute.recompute(h)
+        Nx.max(h, 0)
+      end)
+
+  """
+  deftransform recompute(tensor), do: tag(tensor, :recompute)
+
+  defp tag(%T{data: %Expr{}} = tensor, tag), do: Expr.metadata(tensor, %{__MODULE__ => tag})
+  defp tag(%T{} = tensor, _tag), do: tensor
 
   @doc """
   Plans the gradient of `value` given the expressions of its `gradients`,
@@ -195,10 +227,22 @@ defmodule Nx.Defn.Recompute do
             {Map.put(distances, id, distance), memo}
           end)
 
+    # The results marked with keep/1 and recompute/1, and the marks, which
+    # stand for the result they wrap.
+    {tags, marks} =
+      for {id, %T{data: %Expr{op: :metadata, args: [%T{} = inner, %{__MODULE__ => tag}]}}} <-
+            needed,
+          tag in [:keep, :recompute],
+          not input?(inner) and inner.data.op not in @scoped,
+          reduce: {%{}, %{}} do
+        {tags, marks} -> {Map.put(tags, inner.data.id, tag), Map.put(marks, id, tag)}
+      end
+
     edges =
       Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
         input? = input?(node)
         merged? = op in @unary or op in @binary or op in @reductions
+        tag = tags[id]
 
         size =
           cond do
@@ -209,6 +253,13 @@ defmodule Nx.Defn.Recompute do
             # pass. It is not kept, what it reads is.
             not is_map_key(forward, id) ->
               :infinity
+
+            # A mark is never kept in place of the result it wraps.
+            tag == :recompute or is_map_key(marks, id) ->
+              :infinity
+
+            tag == :keep ->
+              bytes(node)
 
             merged? and merged_keep_cost == :infinity ->
               :infinity
@@ -231,8 +282,11 @@ defmodule Nx.Defn.Recompute do
 
         from_source =
           cond do
-            input? or op in @scoped ->
+            input? or op in @scoped or tag == :keep ->
               [{:source, {:in, id}, :infinity}]
+
+            tag == :recompute or is_map_key(marks, id) ->
+              []
 
             # With a price, computing a result of the function again costs
             # the price times the work of the operation, in place of the
