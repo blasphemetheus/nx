@@ -323,45 +323,6 @@ defmodule Nx.Defn.RecomputeTest do
       assert Enum.sort(kept.(spread)) == [2, 4, 5, 6]
     end
 
-    # On these six layers no drop after the ones that leave the estimate as
-    # it is lowers it.
-    test "undoes the drops of :budget_flat_drops that lead to no lower estimate" do
-      x = Nx.iota({64, 4}, type: :f32)
-      w = Nx.iota({6, 4, 4}, type: :f32)
-      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
-
-      for order <- [:estimate, :spread] do
-        stops = Recompute.plan(value, grads, memory_budget: 0, budget_order: order)
-
-        goes_on =
-          Recompute.plan(value, grads,
-            memory_budget: 0,
-            budget_order: order,
-            budget_flat_drops: 2
-          )
-
-        assert goes_on.keep == stops.keep
-        assert goes_on.estimated_peak == stops.estimated_peak
-      end
-    end
-
-    test "drops less with :recompute_overhead" do
-      x = Nx.iota({64, 4}, type: :f32)
-      w = Nx.iota({6, 4, 4}, type: :f32)
-      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
-      dots = fn plan -> Enum.count(plan.keep, &(&1.data.op == :dot)) end
-
-      plain = Recompute.plan(value, grads, memory_budget: 0)
-      careful = Recompute.plan(value, grads, memory_budget: 0, recompute_overhead: 3.0)
-
-      assert dots.(careful) > dots.(plain)
-      assert careful.estimated_peak > plain.estimated_peak
-
-      # Nothing is computed again without a budget, so nothing is added.
-      assert Recompute.plan(value, grads, recompute_overhead: 3.0).estimated_peak ==
-               Recompute.plan(value, grads).estimated_peak
-    end
-
     test "never drops a result marked with keep/1" do
       x = Nx.iota({8, 4}, type: :f32)
       w = Nx.iota({4, 4}, type: :f32)
@@ -448,6 +409,28 @@ defmodule Nx.Defn.RecomputeTest do
 
       found = Recompute.search(value, grads, measure: measure, memory_slack: 0.25)
       assert {found.memory, found.time} == {50, 20}
+    end
+
+    test "search/3 with a budget measures from the plan that computes the least again",
+         %{value: value, grads: grads} do
+      # Every plan takes twice its estimate.
+      measure = fn options -> 2 * options[:memory_budget] end
+      estimates = value |> Recompute.candidates(grads) |> Enum.map(&elem(&1, 1))
+      budget = round(1.5 * (Enum.min(estimates) + Enum.max(estimates)))
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: budget)
+      [{_options, first, _memory, nil} | _] = found.measured
+
+      # It starts at the highest estimate under the budget and ends at the
+      # highest that fits when doubled.
+      assert first <= budget
+      assert first >= 0.9 * (estimates |> Enum.filter(&(&1 <= budget)) |> Enum.max())
+      assert found.memory <= budget
+
+      assert found.memory >=
+               0.9 * (estimates |> Enum.filter(&(2 * &1 <= budget)) |> Enum.max()) * 2
+
+      assert found.memory > 2 * Enum.min(estimates)
     end
 
     test "search/3 without a time keeps what computes the least again",
