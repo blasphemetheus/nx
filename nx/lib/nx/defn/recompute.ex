@@ -41,8 +41,8 @@ defmodule Nx.Defn.Recompute do
 
   # Operations that run once whatever the mode: the expensive ones and the
   # ones with their own scope or a side effect.
-  @never [:dot, :conv, :while, :cond, :block, :fun, :io_call, :runtime_call, :optional] ++
-           [:token, :attach_token]
+  @scoped [:while, :cond, :block, :fun, :io_call, :runtime_call, :optional, :token, :attach_token]
+  @never [:dot, :conv | @scoped]
 
   @doc """
   Computes the value and the gradient of `fun` as `Nx.Defn.value_and_grad/2`
@@ -88,6 +88,12 @@ defmodule Nx.Defn.Recompute do
 
   The following are off by default and exist to be measured:
 
+    * `:recompute_price` - a number that replaces `:mode`. Computing a
+      result again costs this price times the work of the operation in
+      bytes moved, where keeping it costs its size. `0` keeps only the
+      inputs, and a large price keeps everything the gradient reads. Only
+      operations with a scope or a side effect are never computed again.
+
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
     * `:ban_reductions` - keeps a result under a quarter of the size of its
@@ -101,12 +107,29 @@ defmodule Nx.Defn.Recompute do
   def plan(value, gradients, opts \\ []) do
     plan = cut(value, gradients, opts)
 
+    # The results of the function the gradient computes again.
+    again =
+      plan.read
+      |> Map.values()
+      |> Enum.reduce(%{}, &computed_again(&1, plan.keep, &2))
+      |> Map.values()
+      |> Enum.filter(&is_map_key(plan.forward, &1.data.id))
+
     %{
       read: Map.values(plan.read),
       keep: Map.values(plan.keep),
+      again: again,
       read_bytes: plan.read |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
-      keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum()
+      keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
+      again_work: again |> Enum.map(&work/1) |> Enum.sum()
     }
+  end
+
+  defp computed_again(%T{data: %Expr{id: id}} = node, keep, again) do
+    if is_map_key(again, id) or is_map_key(keep, id) or input?(node),
+      do: again,
+      else:
+        Enum.reduce(operand_nodes(node), Map.put(again, id, node), &computed_again(&1, keep, &2))
   end
 
   defp cut(value, gradients, opts) do
@@ -156,6 +179,11 @@ defmodule Nx.Defn.Recompute do
             input? ->
               0
 
+            # An operation only the gradient uses is part of the backward
+            # pass. It is not kept, what it reads is.
+            not is_map_key(forward, id) ->
+              :infinity
+
             factor == 1.0 ->
               bytes(node)
 
@@ -171,10 +199,27 @@ defmodule Nx.Defn.Recompute do
                (opts[:ban_reductions] == true and reduction?(node)))
 
         from_source =
-          if not input? and not banned? and
-               (recomputable?(op, mode) or (views? and op in @views)),
-             do: [],
-             else: [{:source, {:in, id}, :infinity}]
+          cond do
+            input? or op in @scoped ->
+              [{:source, {:in, id}, :infinity}]
+
+            # With a price, computing a result of the function again costs
+            # the price times the work of the operation, in place of the
+            # lists of operations that may or may not run again.
+            is_number(opts[:recompute_price]) ->
+              price =
+                if is_map_key(forward, id),
+                  do: round(opts[:recompute_price] * work(node)),
+                  else: 0
+
+              if price > 0, do: [{:source, {:in, id}, price}], else: []
+
+            not banned? and (recomputable?(op, mode) or (views? and op in @views)) ->
+              []
+
+            true ->
+              [{:source, {:in, id}, :infinity}]
+          end
 
         to_sink = if is_map_key(read, id), do: [{{:out, id}, :sink, :infinity}], else: []
 
@@ -194,7 +239,7 @@ defmodule Nx.Defn.Recompute do
           into: %{},
           do: {id, node}
 
-    %{read: read, keep: keep, tangent: tangent}
+    %{read: read, keep: keep, tangent: tangent, forward: forward, backward: backward}
   end
 
   # The operations computed from the marked seed. Without one, every
@@ -257,26 +302,28 @@ defmodule Nx.Defn.Recompute do
     gradients
   end
 
-  # The accumulator holds the rewritten operations of the tangent and the
+  # The accumulator holds the rewritten operations of the gradient and the
   # copies made so far, both by the id of the original.
   defp rewrite(%T{data: %Expr{id: id}} = node, _plan, {rewritten, _copies} = acc)
        when is_map_key(rewritten, id),
        do: {%{node | data: Map.fetch!(rewritten, id)}, acc}
 
   defp rewrite(%T{data: %Expr{id: id}} = node, plan, acc) do
-    {in_tangent, outside} =
+    {in_tangent, others} =
       node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
 
     {new_in_tangent, {rewritten, copies}} =
       Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
 
-    again = Enum.reject(outside, &(input?(&1) or is_map_key(plan.keep, &1.data.id)))
+    # The results of the function to compute again for this operation. It
+    # reads them directly, or through operations only the gradient uses.
+    {again, _seen} = Enum.reduce(others, {%{}, %{}}, &again(&1, plan, &2))
+    again = Map.values(again)
 
-    leaves =
-      again
-      |> Enum.reduce(%{}, &leaves(&1, plan, copies, &2))
-      |> Map.values()
+    {leaves, _seen} = Enum.reduce(again, {%{}, %{}}, &leaves(&1, plan, copies, &2))
+    leaves = Map.values(leaves)
 
+    # The copies wait for the operands that depend on the seed.
     {new_leaves, new_in_tangent} =
       if leaves == [],
         do: {[], new_in_tangent},
@@ -287,19 +334,67 @@ defmodule Nx.Defn.Recompute do
         Map.put(copies, old.data.id, new.data)
       end)
 
-    {copied, copies} = Enum.map_reduce(again, copies, &copy/2)
-    node = replace_operands(node, Enum.zip(again ++ in_tangent, copied ++ new_in_tangent))
+    {new_others, {rewritten, copies}} =
+      Enum.map_reduce(others, {rewritten, copies}, &rebuild(&1, plan, &2))
+
+    node = replace_operands(node, Enum.zip(in_tangent ++ others, new_in_tangent ++ new_others))
     {node, {Map.put(rewritten, id, node.data), copies}}
+  end
+
+  defp again(%T{data: %Expr{id: id}} = node, plan, {again, seen} = acc) do
+    cond do
+      is_map_key(seen, id) or input?(node) or is_map_key(plan.keep, id) ->
+        acc
+
+      # An operation only the gradient uses: look at what it reads.
+      is_map_key(plan.backward, id) ->
+        Enum.reduce(operand_nodes(node), {again, Map.put(seen, id, true)}, &again(&1, plan, &2))
+
+      true ->
+        {Map.put(again, id, node), Map.put(seen, id, true)}
+    end
+  end
+
+  # Rebuilds an operand that does not depend on the seed. A result of the
+  # function is replaced by its copy, unless it is kept. An operation only
+  # the gradient uses is not a copy of anything, so it reads kept results
+  # directly and a compiler stays free to merge them into it.
+  defp rebuild(%T{data: %Expr{id: id}} = node, plan, {rewritten, copies} = acc) do
+    cond do
+      is_map_key(rewritten, id) ->
+        {%{node | data: Map.fetch!(rewritten, id)}, acc}
+
+      input?(node) or is_map_key(plan.keep, id) ->
+        {node, acc}
+
+      is_map_key(plan.backward, id) ->
+        operands = operand_nodes(node)
+
+        {new_operands, {rewritten, copies}} =
+          Enum.map_reduce(operands, acc, &rebuild(&1, plan, &2))
+
+        node = replace_operands(node, Enum.zip(operands, new_operands))
+        {node, {Map.put(rewritten, id, node.data), copies}}
+
+      true ->
+        {copy, copies} = copy(node, copies)
+        {copy, {rewritten, copies}}
+    end
   end
 
   # The kept results and inputs that `node` is computed from and that no
   # earlier copy reads.
-  defp leaves(%T{data: %Expr{id: id, op: op}} = node, plan, copies, leaves) do
+  defp leaves(%T{data: %Expr{id: id, op: op}} = node, plan, copies, {leaves, seen} = acc) do
     cond do
-      is_map_key(leaves, id) or is_map_key(copies, id) -> leaves
-      op == :constant -> leaves
-      input?(node) or is_map_key(plan.keep, id) -> Map.put(leaves, id, node)
-      true -> Enum.reduce(operand_nodes(node), leaves, &leaves(&1, plan, copies, &2))
+      is_map_key(seen, id) or is_map_key(copies, id) or op == :constant ->
+        acc
+
+      input?(node) or is_map_key(plan.keep, id) ->
+        {Map.put(leaves, id, node), Map.put(seen, id, true)}
+
+      true ->
+        acc = {leaves, Map.put(seen, id, true)}
+        Enum.reduce(operand_nodes(node), acc, &leaves(&1, plan, copies, &2))
     end
   end
 
@@ -442,6 +537,18 @@ defmodule Nx.Defn.Recompute do
 
     {distance, Map.put(memo, id, distance)}
   end
+
+  # An estimate of the work of an operation, in bytes moved: what it reads
+  # plus what it writes. A dot or a convolution reads its operands once for
+  # each element of the result.
+  defp work(%T{data: %Expr{op: :dot, args: [left, axes, _, _right, _, _]}} = node),
+    do: bytes(node) * (axes |> Enum.map(&elem(left.shape, &1)) |> Enum.product())
+
+  defp work(%T{data: %Expr{op: :conv, args: [_input, kernel, _opts]}} = node),
+    do: bytes(node) * div(Tuple.product(kernel.shape), elem(kernel.shape, 0))
+
+  defp work(node),
+    do: bytes(node) + (node |> operand_nodes() |> Enum.map(&bytes/1) |> Enum.sum())
 
   defp bytes(%T{type: {:tuple, _}}), do: 0
   defp bytes(%T{type: {_, bits}, shape: shape}), do: div(Tuple.product(shape) * bits, 8)
