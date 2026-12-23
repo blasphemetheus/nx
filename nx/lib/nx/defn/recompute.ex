@@ -172,12 +172,6 @@ defmodule Nx.Defn.Recompute do
       needs it, taking the gradient to read the function from its last
       operation to its first. It does not count the gradient's own
       results, so the program takes more than the budget.
-    * `:budget_order` - which kept result `:memory_budget` drops next.
-      `:estimate`, the default, drops the one that lowers the estimate
-      most, which on a stack of layers is a run of the first ones.
-      `:spread` drops, among those that lower the estimate, the one that
-      leaves the least to compute again at any one point of the gradient,
-      which on a stack of layers is every second one.
     * `:tie_value` - makes the gradient wait for the value of the function,
       by a barrier around the first operations of the gradient. A compiler
       may otherwise compute the value last and hold what it reads until
@@ -224,58 +218,34 @@ defmodule Nx.Defn.Recompute do
   estimate of its plan, from the lowest estimate to the highest.
 
   The estimate of `:memory_budget` does not see what a compiler merges nor
-  the order it runs operations in, and which order of drops, which copies
-  and which ties take the least memory differs from one function and one
-  compiler to the next. This lists the plans the budget goes through on
-  its way down, for each order of drops, with each choice of copies and of
-  ties. `search/3` compiles them and keeps the best.
+  the order it runs operations in, and which copies and which ties take
+  the least memory differs from one function and one compiler to the
+  next. This lists the plans the budget goes through on its way down,
+  with each choice of copies and of ties. `search/3` compiles them and
+  keeps the best.
 
   `value` and `gradients` are as in `plan/3`. `opts` are options of `plan/3`
-  that every candidate starts from, and `:budget_orders`, the orders of
-  drops to list, which defaults to `[:estimate, :spread]`.
+  that every candidate starts from.
   """
   def candidates(value, gradients, opts \\ []),
     do: value |> levels(gradients, opts) |> Enum.concat()
 
-  # The candidates in groups of about one estimate, lowest first.
+  # The candidates in groups of one estimate, lowest first: the estimates
+  # a budget of zero goes through, each at least a twentieth under the one
+  # before it. A budget equal to one of them stops there.
   defp levels(value, gradients, opts) do
-    {orders, opts} = Keyword.pop(opts, :budget_orders, [:estimate, :spread])
-    searches = for order <- orders, do: [budget_order: order]
-
-    variants =
-      for copies <- [:auto, :shared],
-          ties <- [[tie_value: true, tie_gradients: true], [tie_value: true], []],
-          do: [copies: copies] ++ ties
-
-    for {search, search_index} <- Enum.with_index(searches),
-        {stop, keep} <- stops(value, gradients, opts ++ search),
-        {variant, variant_index} <- Enum.with_index(variants) do
-      # Estimates within a twentieth of each other are taken to be the same,
-      # so that every variant of the lowest ones comes before the next.
-      level = if stop > 0, do: round(:math.log(stop) / :math.log(1.05)), else: 0
-      options = opts ++ [memory_budget: stop] ++ search ++ variant
-
-      {{level, variant_index, search_index}, {Enum.sort(Map.keys(keep)), variant},
-       {options, stop}}
-    end
-    |> Enum.sort_by(&elem(&1, 0))
-    # Two orders of drops that keep the same results give the same gradient.
-    |> Enum.uniq_by(&elem(&1, 1))
-    |> Enum.chunk_by(fn {{level, _variant, _search}, _kept, _candidate} -> level end)
-    |> Enum.map(fn level -> Enum.map(level, &elem(&1, 2)) end)
-  end
-
-  # The estimates a budget of zero goes through with what is kept at each,
-  # each estimate at least a twentieth under the one before it. A budget
-  # equal to one of them stops there.
-  defp stops(value, gradients, opts) do
     [first | rest] = cut(value, gradients, opts ++ [memory_budget: 0]).budget_stops
 
-    rest
-    |> Enum.reduce([first], fn {stop, _keep} = next, [{last, _last_keep} | _] = stops ->
-      if stop <= last * 0.95, do: [next | stops], else: stops
-    end)
-    |> Enum.reverse()
+    stops =
+      Enum.reduce(rest, [first], fn stop, [last | _] = stops ->
+        if stop <= last * 0.95, do: [stop | stops], else: stops
+      end)
+
+    for stop <- stops do
+      for copies <- [:auto, :shared],
+          ties <- [[tie_value: true, tie_gradients: true], [tie_value: true], []],
+          do: {opts ++ [memory_budget: stop, copies: copies] ++ ties, stop}
+    end
   end
 
   @doc """
@@ -594,15 +564,11 @@ defmodule Nx.Defn.Recompute do
     {keep, stops} =
       case opts[:memory_budget] do
         nil ->
-          {keep, [{estimated_peak(keep, estimate), keep}]}
+          {keep, [estimated_peak(keep, estimate)]}
 
         budget ->
-          search = %{
-            fixed: for({id, :keep} <- tags, into: %{}, do: {id, true}),
-            order: Keyword.get(opts, :budget_order, :estimate)
-          }
-
-          within_budget(keep, estimated_peak(keep, estimate), budget, search, estimate)
+          fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
+          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate)
       end
 
     %{
@@ -694,36 +660,33 @@ defmodule Nx.Defn.Recompute do
   end
 
   # Drops kept results, one at a time, until the estimate fits the budget
-  # or no single drop lowers it. With the `:estimate` order it drops the one
-  # that lowers the estimate most each time. With the `:spread` order it
-  # drops, among those that lower the estimate, the one that leaves the
-  # least computed again at any one read. Ties go to the cheapest to compute
-  # again, then to the one nearest the inputs.
+  # or no single drop lowers it. It drops the one that lowers the estimate
+  # most each time. Ties go to the cheapest to compute again, then to the
+  # one nearest the inputs.
   #
-  # Returns the kept results and the estimates the search went through with
-  # what was kept at each, from the last to the first.
-  defp within_budget(keep, peak, budget, search, estimate),
-    do: within_budget(keep, peak, [{peak, keep}], budget, search, estimate)
+  # Returns the kept results and the estimates the search went through,
+  # from the last to the first.
+  defp within_budget(keep, peak, budget, fixed, estimate),
+    do: within_budget(keep, peak, [peak], budget, fixed, estimate)
 
-  defp within_budget(keep, peak, stops, budget, _search, _estimate) when peak <= budget,
+  defp within_budget(keep, peak, stops, budget, _fixed, _estimate) when peak <= budget,
     do: {keep, stops}
 
-  defp within_budget(keep, peak, stops, budget, search, estimate) do
+  defp within_budget(keep, peak, stops, budget, fixed, estimate) do
     next =
       for {id, node} <- keep,
-          not is_map_key(search.fixed, id),
+          not is_map_key(fixed, id),
           node.data.op not in @scoped,
-          {new_peak, again} = estimated_peaks(Map.delete(keep, id), estimate),
+          new_peak = estimated_peak(Map.delete(keep, id), estimate),
           new_peak < peak do
-        first = if search.order == :spread, do: again, else: new_peak
-        {first, new_peak, work(node), Map.fetch!(estimate.depths, id), id}
+        {new_peak, work(node), Map.fetch!(estimate.depths, id), id}
       end
       |> Enum.min(fn -> nil end)
 
     case next do
-      {_first, new_peak, _work, _depth, id} ->
+      {new_peak, _work, _depth, id} ->
         keep = Map.delete(keep, id)
-        within_budget(keep, new_peak, [{new_peak, keep} | stops], budget, search, estimate)
+        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate)
 
       nil ->
         {keep, stops}
@@ -740,10 +703,7 @@ defmodule Nx.Defn.Recompute do
   # needs it to the last. A result of the gradient is held from its own
   # step to that of its last reader. Only the results of operations a
   # compiler does not merge into their reader are counted.
-  #
-  # Returns the estimate and the part of it that is computed again, each
-  # the most at any one step.
-  defp estimated_peaks(keep, estimate) do
+  defp estimated_peak(keep, estimate) do
     %{order: order, counted: counted, steps: steps, gradient: gradient} = estimate
 
     # The first and the last step that reach each result through results
@@ -771,22 +731,14 @@ defmodule Nx.Defn.Recompute do
           is_map_key(keep, id) or count != :merged do
         cond do
           # Held from the function, before the first step of the gradient.
-          is_map_key(keep, id) -> {:kept, {-1, high, bytes(Map.fetch!(keep, id))}}
+          is_map_key(keep, id) -> {-1, high, bytes(Map.fetch!(keep, id))}
           count == :scoped -> :scoped
-          true -> {:again, {low, high, count}}
+          true -> {low, high, count}
         end
       end
 
-    if :scoped in held do
-      {:infinity, :infinity}
-    else
-      again = for {:again, span} <- held, do: span
-      kept = for {:kept, span} <- held, do: span
-      {most_at_once(kept ++ again ++ gradient), most_at_once(again)}
-    end
+    if :scoped in held, do: :infinity, else: most_at_once(held ++ gradient)
   end
-
-  defp estimated_peak(keep, estimate), do: keep |> estimated_peaks(estimate) |> elem(0)
 
   # The most `held` takes at any one step.
   defp most_at_once(held) do

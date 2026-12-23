@@ -301,10 +301,9 @@ defmodule Nx.Defn.RecomputeTest do
       assert Recompute.plan(value, grads, memory_budget: 1).keep == smallest.keep
     end
 
-    # The default order drops the first layers, which the gradient then
-    # computes again in a row. The spread order leaves a kept dot between
-    # the ones it drops.
-    test "drops every second dot with budget_order: :spread" do
+    # The first layers are dropped first, which the gradient then computes
+    # again in a row.
+    test "drops the dots nearest the inputs first" do
       x = Nx.iota({64, 4}, type: :f32)
       w = Nx.iota({6, 4, 4}, type: :f32)
       {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
@@ -314,13 +313,9 @@ defmodule Nx.Defn.RecomputeTest do
         Enum.count(Nx.Defn.Tree.scope_ids(dot), fn {_id, op} -> op == :dot end)
       end
 
-      kept = fn plan -> plan.keep |> Enum.filter(&(&1.data.op == :dot)) |> Enum.map(layer) end
-
-      in_a_row = Recompute.plan(value, grads, memory_budget: budget)
-      assert Enum.sort(kept.(in_a_row)) == [3, 4, 5, 6]
-
-      spread = Recompute.plan(value, grads, memory_budget: budget, budget_order: :spread)
-      assert Enum.sort(kept.(spread)) == [2, 4, 5, 6]
+      plan = Recompute.plan(value, grads, memory_budget: budget)
+      kept = plan.keep |> Enum.filter(&(&1.data.op == :dot)) |> Enum.map(layer)
+      assert Enum.sort(kept) == [3, 4, 5, 6]
     end
 
     test "never drops a result marked with keep/1" do
@@ -598,12 +593,11 @@ defmodule Nx.Defn.RecomputeTest do
     test "matches Nx.Defn.value_and_grad/2 under a memory budget", %{x: x, w1: w1, w2: w2} do
       {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
 
-      for budget <- [0, 100, 1000], copies <- [:shared, :auto], order <- [:estimate, :spread] do
+      for budget <- [0, 100, 1000], copies <- [:shared, :auto] do
         {new_value, {new_grad1, new_grad2}} =
           Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1),
             memory_budget: budget,
-            copies: copies,
-            budget_order: order
+            copies: copies
           )
 
         Nx.Testing.assert_all_close(new_value, value)
