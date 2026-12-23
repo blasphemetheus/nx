@@ -166,6 +166,9 @@ defmodule Nx.Defn.Recompute do
       `:spread` drops, among those that lower the estimate, the one that
       leaves the least to compute again at any one point of the gradient,
       which on a stack of layers is every second one.
+    * `:budget_flat_drops` - how many drops in a row `:memory_budget` may
+      make that leave the estimate as it is, in case a later one lowers
+      it. They are undone when none does. Defaults to `0`.
 
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
@@ -344,7 +347,26 @@ defmodule Nx.Defn.Recompute do
           do: {id, node}
 
     depths = Enum.reduce(Map.values(needed), %{}, &depth/2)
-    estimate = %{read: read, needed: needed, depths: depths}
+
+    steps = Enum.reduce(Map.values(tangent), %{}, &step(&1, tangent, &2))
+
+    tangent_users =
+      for {_id, user} <- tangent,
+          operand <- operand_nodes(user),
+          is_map_key(tangent, operand.data.id),
+          reduce: %{} do
+        users -> Map.update(users, operand.data.id, [user], &[user | &1])
+      end
+
+    steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, &2))
+    readers = reader_steps(tangent, steps)
+
+    estimate = %{
+      needed: needed,
+      depths: depths,
+      steps: Map.take(readers, Map.keys(read)),
+      gradient: gradient_held(tangent, steps, readers)
+    }
 
     keep =
       case opts[:memory_budget] do
@@ -352,9 +374,13 @@ defmodule Nx.Defn.Recompute do
           keep
 
         budget ->
-          fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
-          order = Keyword.get(opts, :budget_order, :estimate)
-          within_budget(keep, estimated_peak(keep, estimate), budget, order, fixed, estimate)
+          search = %{
+            fixed: for({id, :keep} <- tags, into: %{}, do: {id, true}),
+            order: Keyword.get(opts, :budget_order, :estimate),
+            flat: Keyword.get(opts, :budget_flat_drops, 0)
+          }
+
+          within_budget(keep, estimated_peak(keep, estimate), budget, search, estimate)
       end
 
     %{
@@ -380,32 +406,110 @@ defmodule Nx.Defn.Recompute do
     end
   end
 
+  # The step of each operation of the gradient: the number of operations
+  # between the seed and it.
+  defp step(%T{data: %Expr{id: id}} = node, tangent, steps) do
+    if is_map_key(steps, id) do
+      steps
+    else
+      operands = Enum.filter(operand_nodes(node), &is_map_key(tangent, &1.data.id))
+      steps = Enum.reduce(operands, steps, &step(&1, tangent, &2))
+      latest = operands |> Enum.map(&Map.fetch!(steps, &1.data.id)) |> Enum.max(fn -> -1 end)
+      Map.put(steps, id, latest + 1)
+    end
+  end
+
+  # Moves each operation a compiler merges into its reader as late as its
+  # readers allow, so that one that is not computed from the seed, such as
+  # the derivative of an activation, runs just before the operation that
+  # reads it and not at the start. An operation that is not merged, such
+  # as a `dot`, keeps its step: running it early releases what it reads.
+  defp latest(%T{data: %Expr{id: id}} = node, users, steps, latest) do
+    if is_map_key(latest, id) do
+      latest
+    else
+      case if(merged_or_view?(node), do: Map.get(users, id, []), else: []) do
+        [] ->
+          Map.put(latest, id, Map.fetch!(steps, id))
+
+        readers ->
+          latest = Enum.reduce(readers, latest, &latest(&1, users, steps, &2))
+          first = readers |> Enum.map(&Map.fetch!(latest, &1.data.id)) |> Enum.min()
+          Map.put(latest, id, first - 1)
+      end
+    end
+  end
+
+  # The first and the last step that read each operand of the gradient.
+  defp reader_steps(tangent, steps) do
+    for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
+      readers ->
+        step = Map.fetch!(steps, id)
+
+        Map.update(readers, operand.data.id, {step, step}, fn {first, last} ->
+          {min(first, step), max(last, step)}
+        end)
+    end
+  end
+
+  # The `dot`s and `conv`s of the gradient, each held from its step to that
+  # of its last reader. One nothing reads is a result of the gradient and
+  # is held to the end. The other operations of the gradient are left out:
+  # counting the padding that places the gradient of one layer among the
+  # weights of all of them made the end of the gradient the peak on the
+  # host, where a compiler merges it.
+  defp gradient_held(tangent, steps, readers) do
+    for {id, node} <- tangent, node.data.op in [:dot, :conv] do
+      last =
+        case readers do
+          %{^id => {_first, last}} -> last
+          %{} -> :infinity
+        end
+
+      {Map.fetch!(steps, id), last, bytes(node)}
+    end
+  end
+
   # Drops kept results, one at a time, until the estimate fits the budget
   # or no single drop lowers it. With the `:estimate` order it drops the one
   # that lowers the estimate most each time. With the `:spread` order it
   # drops, among those that lower the estimate, the one that leaves the
   # least computed again at any one read. Ties go to the cheapest to compute
   # again, then to the one nearest the inputs.
-  defp within_budget(keep, peak, budget, _order, _fixed, _estimate) when peak <= budget, do: keep
+  #
+  # `search.flat` is the number of drops in a row that may leave the
+  # estimate as it is, in case a later one lowers it. Such drops are undone
+  # when none does.
+  defp within_budget(keep, peak, budget, search, estimate),
+    do: within_budget(keep, peak, {keep, peak}, search.flat, budget, search, estimate)
 
-  defp within_budget(keep, peak, budget, order, fixed, estimate) do
-    best =
+  defp within_budget(_keep, _peak, {best, best_peak}, _flat, budget, _search, _estimate)
+       when best_peak <= budget,
+       do: best
+
+  defp within_budget(keep, peak, {best, best_peak}, flat, budget, search, estimate) do
+    next =
       for {id, node} <- keep,
-          not is_map_key(fixed, id),
+          not is_map_key(search.fixed, id),
           node.data.op not in @scoped,
           {new_peak, again} = estimated_peaks(Map.delete(keep, id), estimate),
-          new_peak < peak do
-        first = if order == :spread, do: again, else: new_peak
+          new_peak < peak or (flat > 0 and new_peak == peak) do
+        first = if search.order == :spread, do: again, else: new_peak
         {first, new_peak, work(node), Map.fetch!(estimate.depths, id), id}
       end
       |> Enum.min(fn -> nil end)
 
-    case best do
+    case next do
+      {_first, new_peak, _work, _depth, id} when new_peak < best_peak ->
+        keep = Map.delete(keep, id)
+        within_budget(keep, new_peak, {keep, new_peak}, search.flat, budget, search, estimate)
+
       {_first, new_peak, _work, _depth, id} ->
-        within_budget(Map.delete(keep, id), new_peak, budget, order, fixed, estimate)
+        keep = Map.delete(keep, id)
+        within_budget(keep, new_peak, {best, best_peak}, flat - 1, budget, search, estimate)
 
       nil ->
-        keep
+        best
     end
   end
 
@@ -413,24 +517,23 @@ defmodule Nx.Defn.Recompute do
   # the gradient runs, in bytes, or `:infinity` when `keep` would have an
   # operation with a scope or a side effect run again.
   #
-  # The gradient reads results from the deepest to the shallowest. A kept
-  # result is held until the shallowest read that needs it. A result
-  # computed again is held from the deepest read that needs it to the
-  # shallowest, and only those of operations a compiler does not merge into
-  # their reader are counted.
+  # The step of an operation of the gradient is the number of operations
+  # between the seed and it. A kept result is held until the last step that
+  # needs it. A result computed again is held from the first step that
+  # needs it to the last. A result of the gradient is held from its own
+  # step to that of its last reader. Only the results of operations a
+  # compiler does not merge into their reader are counted.
   #
   # Returns the estimate and the part of it that is computed again, each
-  # the most at any one read.
-  defp estimated_peaks(keep, %{read: read, needed: needed, depths: depths}) do
-    start = for {id, _node} <- read, into: %{}, do: {id, {depths[id], depths[id]}}
-
-    # The shallowest and the deepest read that reach each result through
-    # results that are not kept.
+  # the most at any one step.
+  defp estimated_peaks(keep, %{needed: needed, depths: depths, steps: steps, gradient: gradient}) do
+    # The first and the last step that reach each result through results
+    # that are not kept.
     spans =
       needed
       |> Map.values()
       |> Enum.sort_by(&(-Map.fetch!(depths, &1.data.id)))
-      |> Enum.reduce(start, fn %T{data: %Expr{id: id}} = node, spans ->
+      |> Enum.reduce(steps, fn %T{data: %Expr{id: id}} = node, spans ->
         case spans do
           %{^id => {low, high}} when not is_map_key(keep, id) ->
             Enum.reduce(operand_nodes(node), spans, fn operand, spans ->
@@ -447,18 +550,20 @@ defmodule Nx.Defn.Recompute do
     held =
       for {id, {low, high}} <- spans, node = Map.fetch!(needed, id), not input?(node) do
         cond do
-          is_map_key(keep, id) -> {low, :infinity, bytes(node)}
+          # Held from the function, before the first step of the gradient.
+          is_map_key(keep, id) -> {:kept, {-1, high, bytes(node)}}
           node.data.op in @scoped -> :scoped
-          merged_or_view?(node) -> {low, high, 0}
-          true -> {low, high, bytes(node)}
+          merged_or_view?(node) -> {:again, {low, high, 0}}
+          true -> {:again, {low, high, bytes(node)}}
         end
       end
 
     if :scoped in held do
       {:infinity, :infinity}
     else
-      again = Enum.filter(held, fn {_low, high, _bytes} -> high != :infinity end)
-      {most_at_once(held), most_at_once(again)}
+      again = for {:again, span} <- held, do: span
+      kept = for {:kept, span} <- held, do: span
+      {most_at_once(kept ++ again ++ gradient), most_at_once(again)}
     end
   end
 

@@ -263,24 +263,24 @@ defmodule Nx.Defn.RecomputeTest do
 
   describe "plan/3 with :memory_budget" do
     setup do
-      x = Nx.iota({8, 4}, type: :f32)
+      x = Nx.iota({64, 4}, type: :f32)
       w = Nx.iota({4, 4, 4}, type: :f32)
       {value, grads} = Nx.Defn.debug_expr(&four_layers/2).(x, w)
       %{value: value, grads: grads}
     end
 
-    # Each dot is 128 bytes and the cut keeps the four of them.
+    # Each dot is 1024 bytes and the cut keeps the four of them.
     test "changes nothing when the estimate already fits", %{value: value, grads: grads} do
       plan = Recompute.plan(value, grads)
       assert Enum.count(plan.keep, &(&1.data.op == :dot)) == 4
-      assert plan.estimated_peak >= 4 * 128
+      assert plan.estimated_peak >= 4 * 1024
 
       assert Recompute.plan(value, grads, memory_budget: plan.estimated_peak).keep == plan.keep
     end
 
     test "drops kept dots until the estimate fits", %{value: value, grads: grads} do
       plan = Recompute.plan(value, grads)
-      budget = plan.estimated_peak - 128
+      budget = plan.estimated_peak - 1024
 
       smaller = Recompute.plan(value, grads, memory_budget: budget)
       assert smaller.estimated_peak <= budget
@@ -288,15 +288,16 @@ defmodule Nx.Defn.RecomputeTest do
       assert Enum.count(smaller.again, &(&1.data.op == :dot)) == 1
     end
 
-    # A dot computed again is held while the gradient needs it, so dropping
-    # more than half of them does not lower the estimate.
+    # A dot computed again is held while the gradient needs it, next to the
+    # dots of the gradient itself, so dropping a second one of four does not
+    # lower the estimate.
     test "stops when no single drop lowers the estimate", %{value: value, grads: grads} do
       plan = Recompute.plan(value, grads)
       smallest = Recompute.plan(value, grads, memory_budget: 0)
 
       assert smallest.estimated_peak < plan.estimated_peak
       assert smallest.estimated_peak > 0
-      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 2
+      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 3
       assert Recompute.plan(value, grads, memory_budget: 1).keep == smallest.keep
     end
 
@@ -304,9 +305,10 @@ defmodule Nx.Defn.RecomputeTest do
     # computes again in a row. The spread order leaves a kept dot between
     # the ones it drops.
     test "drops every second dot with budget_order: :spread" do
-      x = Nx.iota({8, 4}, type: :f32)
+      x = Nx.iota({64, 4}, type: :f32)
       w = Nx.iota({6, 4, 4}, type: :f32)
       {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+      budget = Recompute.plan(value, grads).estimated_peak - 2 * 1024
 
       layer = fn dot ->
         Enum.count(Nx.Defn.Tree.scope_ids(dot), fn {_id, op} -> op == :dot end)
@@ -314,11 +316,33 @@ defmodule Nx.Defn.RecomputeTest do
 
       kept = fn plan -> plan.keep |> Enum.filter(&(&1.data.op == :dot)) |> Enum.map(layer) end
 
-      in_a_row = Recompute.plan(value, grads, memory_budget: 0)
-      assert Enum.sort(kept.(in_a_row)) == [4, 5, 6]
+      in_a_row = Recompute.plan(value, grads, memory_budget: budget)
+      assert Enum.sort(kept.(in_a_row)) == [3, 4, 5, 6]
 
-      spread = Recompute.plan(value, grads, memory_budget: 0, budget_order: :spread)
-      assert Enum.sort(kept.(spread)) == [2, 4, 6]
+      spread = Recompute.plan(value, grads, memory_budget: budget, budget_order: :spread)
+      assert Enum.sort(kept.(spread)) == [2, 4, 5, 6]
+    end
+
+    # On these six layers no drop after the ones that leave the estimate as
+    # it is lowers it.
+    test "undoes the drops of :budget_flat_drops that lead to no lower estimate" do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+
+      for order <- [:estimate, :spread] do
+        stops = Recompute.plan(value, grads, memory_budget: 0, budget_order: order)
+
+        goes_on =
+          Recompute.plan(value, grads,
+            memory_budget: 0,
+            budget_order: order,
+            budget_flat_drops: 2
+          )
+
+        assert goes_on.keep == stops.keep
+        assert goes_on.estimated_peak == stops.estimated_peak
+      end
     end
 
     test "never drops a result marked with keep/1" do
