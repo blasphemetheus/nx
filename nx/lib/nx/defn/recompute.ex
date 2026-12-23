@@ -94,6 +94,13 @@ defmodule Nx.Defn.Recompute do
       inputs, and a large price keeps everything the gradient reads. Only
       operations with a scope or a side effect are never computed again.
 
+    * `:merged_keep_cost` - a number, or `:infinity`, that multiplies the
+      cost of keeping the result of an element-wise operation or of a
+      reduction. A compiler usually merges such an operation into the one
+      that reads it, so its result is not in memory to begin with, and
+      keeping it adds a buffer and undoes the merge. `:infinity` never
+      keeps one. Defaults to `1`.
+
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
     * `:ban_reductions` - keeps a result under a quarter of the size of its
@@ -160,6 +167,7 @@ defmodule Nx.Defn.Recompute do
     graph = %{forward: forward, users: users}
     views? = Keyword.get(opts, :recompute_views, false)
     factor = Keyword.get(opts, :distance_weight, 1.0)
+    merged_keep_cost = Keyword.get(opts, :merged_keep_cost, 1)
 
     {distances, _memo} =
       if factor == 1.0,
@@ -173,6 +181,7 @@ defmodule Nx.Defn.Recompute do
     edges =
       Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
         input? = input?(node)
+        merged? = op in @unary or op in @binary or op in @reductions
 
         size =
           cond do
@@ -184,11 +193,13 @@ defmodule Nx.Defn.Recompute do
             not is_map_key(forward, id) ->
               :infinity
 
-            factor == 1.0 ->
-              bytes(node)
+            merged? and merged_keep_cost == :infinity ->
+              :infinity
 
             true ->
-              round(bytes(node) * factor ** (distances |> Map.fetch!(id) |> max(1) |> min(100)))
+              distance = if factor == 1.0, do: 1, else: Map.fetch!(distances, id)
+              merged = if merged?, do: merged_keep_cost, else: 1
+              round(bytes(node) * merged * factor ** (distance |> max(1) |> min(100)))
           end
 
         # The bans below are for results of the function. An operation only
