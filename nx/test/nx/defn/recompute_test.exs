@@ -90,12 +90,10 @@ defmodule Nx.Defn.RecomputeTest do
       w = Nx.iota({4, 4}, type: :f32)
       {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
 
-      for mode <- [:conservative, :aggressive] do
-        plan = Recompute.plan(value, grads, mode: mode)
-        assert plan.keep_bytes > 0
-        assert Enum.all?(plan.keep, &(&1.data.op == :dot))
-        assert plan.keep_bytes <= plan.read_bytes
-      end
+      plan = Recompute.plan(value, grads)
+      assert plan.keep_bytes > 0
+      assert Enum.all?(plan.keep, &(&1.data.op == :dot))
+      assert plan.keep_bytes <= plan.read_bytes
     end
   end
 
@@ -129,24 +127,6 @@ defmodule Nx.Defn.RecomputeTest do
       plan = Recompute.plan(value, grads, recompute_price: 0.4)
       assert ops(plan.keep) == [:dot]
       assert ops(plan.again) == [:cos]
-    end
-
-    test "never keeps an element-wise result with merged_keep_cost: :infinity",
-         %{value: value, grads: grads} do
-      plan = Recompute.plan(value, grads, recompute_price: 10.0, merged_keep_cost: :infinity)
-      assert Enum.all?(plan.keep, &(&1.data.op == :dot))
-      assert :tanh in ops(plan.again)
-    end
-
-    test "keeps an element-wise result less readily as merged_keep_cost grows",
-         %{value: value, grads: grads} do
-      keeps_tanh? = fn cost ->
-        plan = Recompute.plan(value, grads, recompute_price: 0.6, merged_keep_cost: cost)
-        :tanh in ops(plan.keep)
-      end
-
-      assert keeps_tanh?.(1)
-      refute keeps_tanh?.(4)
     end
 
     test "whole_recomputations keeps an element-wise result only next to a dot" do
@@ -193,23 +173,16 @@ defmodule Nx.Defn.RecomputeTest do
 
     # The gradient then needs the tanh of it, which is kept or computed
     # again from the inputs through the dot.
-    test "never keeps a dot marked with recompute/1, whatever the mode or the price",
-         %{x: x, w: w} do
+    test "never keeps a dot marked with recompute/1, whatever the price", %{x: x, w: w} do
       {value, grads} = Nx.Defn.debug_expr(&first_dot_recomputed/3).(x, w, w)
 
-      for opts <- [[], [mode: :aggressive], [recompute_price: 0.4], [recompute_price: 10.0]] do
+      for opts <- [[], [recompute_price: 0.4], [recompute_price: 10.0]] do
         plan = Recompute.plan(value, grads, opts)
         assert Enum.count(plan.keep, &(&1.data.op == :dot)) <= 1
 
         assert Enum.count(plan.keep, &(&1.data.op == :dot)) +
                  Enum.count(plan.keep, &(&1.data.op == :tanh)) >= 1
       end
-
-      # Nothing else may be kept in its place when element-wise results are
-      # never kept, so the dot runs again.
-      plan = Recompute.plan(value, grads, recompute_price: 10.0, merged_keep_cost: :infinity)
-      assert ops(plan.keep) == [:dot]
-      assert Enum.count(plan.again, &(&1.data.op == :dot)) == 1
     end
 
     # With the tanh kept, the gradient needs neither the dot before it nor
@@ -459,17 +432,15 @@ defmodule Nx.Defn.RecomputeTest do
       %{x: x, w1: w1, w2: w2}
     end
 
-    test "matches Nx.Defn.value_and_grad/2 in both modes", %{x: x, w1: w1, w2: w2} do
+    test "matches Nx.Defn.value_and_grad/2", %{x: x, w1: w1, w2: w2} do
       {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
 
-      for mode <- [:conservative, :aggressive] do
-        {new_value, {new_grad1, new_grad2}} =
-          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), mode: mode)
+      {new_value, {new_grad1, new_grad2}} =
+        Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1))
 
-        Nx.Testing.assert_all_close(new_value, value)
-        Nx.Testing.assert_all_close(new_grad1, grad1)
-        Nx.Testing.assert_all_close(new_grad2, grad2)
-      end
+      Nx.Testing.assert_all_close(new_value, value)
+      Nx.Testing.assert_all_close(new_grad1, grad1)
+      Nx.Testing.assert_all_close(new_grad2, grad2)
     end
 
     test "matches when everything the gradient reads is computed again" do
@@ -490,7 +461,7 @@ defmodule Nx.Defn.RecomputeTest do
 
       for price <- [0, 0.003, 0.4, 10.0],
           copies <- [:shared, :per_reader, :auto],
-          extra <- [[], [whole_recomputations: true], [merged_keep_cost: :infinity]] do
+          extra <- [[], [whole_recomputations: true]] do
         opts = [recompute_price: price, copies: copies] ++ extra
 
         {new_value, {new_grad1, new_grad2}} =
@@ -582,7 +553,7 @@ defmodule Nx.Defn.RecomputeTest do
 
       {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, marked)
 
-      for opts <- [[], [mode: :aggressive], [recompute_price: 0.4, copies: :auto]] do
+      for opts <- [[], [recompute_price: 0.4, copies: :auto]] do
         {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, marked, opts)
         Nx.Testing.assert_all_close(new_value, value)
         Nx.Testing.assert_all_close(new_grad1, grad1)

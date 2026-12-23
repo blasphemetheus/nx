@@ -88,7 +88,7 @@ defmodule Nx.Defn.Recompute do
   Marks `tensor` as a result `value_and_grad/3` never keeps.
 
   If the gradient needs it, it is computed again from the results that are
-  kept, whatever the mode or the price say about its operation. The results
+  kept, whatever its operation and the price. The results
   computed from it may still be kept in its place. Has no
   effect outside of `value_and_grad/3`, nor on an operation with a scope or
   a side effect, which runs once.
@@ -126,25 +126,14 @@ defmodule Nx.Defn.Recompute do
 
   ## Options
 
-    * `:mode` - `:conservative` computes again only element-wise operations
-      and reductions. `:aggressive` computes again everything but `dot`,
-      `conv` and operations with a scope or a side effect. Defaults to
-      `:conservative`.
+  Without a `:recompute_price`, only element-wise operations and reductions
+  are computed again.
 
-  The following are off by default and exist to be measured:
-
-    * `:recompute_price` - a number that replaces `:mode`. Computing a
-      result again costs this price times the work of the operation in
-      bytes moved, where keeping it costs its size. `0` keeps only the
-      inputs, and a large price keeps everything the gradient reads. Only
-      operations with a scope or a side effect are never computed again.
-
-    * `:merged_keep_cost` - a number, or `:infinity`, that multiplies the
-      cost of keeping the result of an element-wise operation or of a
-      reduction. A compiler usually merges such an operation into the one
-      that reads it, so its result is not in memory to begin with, and
-      keeping it adds a buffer and undoes the merge. `:infinity` never
-      keeps one. Defaults to `1`.
+    * `:recompute_price` - a number. Any operation without a scope or a
+      side effect may then be computed again, and doing so costs this price
+      times the work of the operation in bytes moved, where keeping its
+      result costs its size. `0` keeps only the inputs, and a large price
+      keeps everything the gradient reads.
 
     * `:whole_recomputations` - when `true`, the result of an element-wise
       operation or of a reduction is kept only if the operation reads the
@@ -180,15 +169,6 @@ defmodule Nx.Defn.Recompute do
       `dot`s that read the same operand and give a smaller result, such as
       the gradient of the weights of a layer, so that they run first and
       what they read is released. Defaults to `false`.
-
-    * `:ban_materialized_backward` - keeps a result that an operation of
-      the gradient reads and cannot be merged with, such as a `dot`
-    * `:ban_reductions` - keeps a result under a quarter of the size of its
-      operands
-    * `:recompute_views` - in `:conservative` mode, also computes again
-      reshapes, transposes, broadcasts and slices
-    * `:distance_weight` - multiplies the cost of keeping a result by this
-      factor for each operation between it and the gradient, up to 100
 
   """
   def plan(value, gradients, opts \\ []) do
@@ -382,8 +362,6 @@ defmodule Nx.Defn.Recompute do
   end
 
   defp cut(value, gradients, opts) do
-    mode = Keyword.get(opts, :mode, :conservative)
-
     forward = Composite.reduce(value, %{}, &collect(&1, &2, %{}))
     backward = Composite.reduce(gradients, %{}, &collect(&1, &2, forward))
     tangent = tangent(backward)
@@ -399,27 +377,7 @@ defmodule Nx.Defn.Recompute do
 
     needed = Enum.reduce(Map.values(read), %{}, &collect(&1, &2, %{}))
 
-    users =
-      for {_id, user} <- Map.merge(forward, backward),
-          operand <- operand_nodes(user),
-          reduce: %{} do
-        users -> Map.update(users, operand.data.id, [user], &[user | &1])
-      end
-
-    graph = %{forward: forward, users: users}
-    views? = Keyword.get(opts, :recompute_views, false)
-    factor = Keyword.get(opts, :distance_weight, 1.0)
-    merged_keep_cost = Keyword.get(opts, :merged_keep_cost, 1)
     whole? = Keyword.get(opts, :whole_recomputations, false)
-
-    {distances, _memo} =
-      if factor == 1.0,
-        do: {%{}, nil},
-        else:
-          Enum.reduce(needed, {%{}, %{}}, fn {id, node}, {distances, memo} ->
-            {distance, memo} = distance(node, graph, memo)
-            {Map.put(distances, id, distance), memo}
-          end)
 
     # The results marked with keep/1 and recompute/1, and the marks, which
     # stand for the result they wrap.
@@ -455,24 +413,12 @@ defmodule Nx.Defn.Recompute do
             tag == :keep ->
               bytes(node)
 
-            merged? and merged_keep_cost == :infinity ->
-              :infinity
-
             merged? and whole? and not reads_unmerged?(node) ->
               :infinity
 
             true ->
-              distance = if factor == 1.0, do: 1, else: Map.fetch!(distances, id)
-              merged = if merged?, do: merged_keep_cost, else: 1
-              round(bytes(node) * merged * factor ** (distance |> max(1) |> min(100)))
+              bytes(node)
           end
-
-        # The bans below are for results of the function. An operation only
-        # the gradient uses runs once either way.
-        banned? =
-          is_map_key(forward, id) and
-            ((opts[:ban_materialized_backward] == true and materialized_backward?(node, graph)) or
-               (opts[:ban_reductions] == true and reduction?(node)))
 
         from_source =
           cond do
@@ -484,7 +430,7 @@ defmodule Nx.Defn.Recompute do
 
             # With a price, computing a result of the function again costs
             # the price times the work of the operation, in place of the
-            # lists of operations that may or may not run again.
+            # list of operations that may run again.
             is_number(opts[:recompute_price]) ->
               price =
                 if is_map_key(forward, id),
@@ -493,7 +439,7 @@ defmodule Nx.Defn.Recompute do
 
               if price > 0, do: [{:source, {:in, id}, price}], else: []
 
-            not banned? and (recomputable?(op, mode) or (views? and op in @views)) ->
+            merged? or op in [:elem, :metadata] ->
               []
 
             true ->
@@ -1084,12 +1030,6 @@ defmodule Nx.Defn.Recompute do
   defp input?(%T{data: %Expr{op: :metadata, args: [%T{} = inner, _]}}), do: input?(inner)
   defp input?(%T{data: %Expr{op: op}}), do: op in @inputs
 
-  defp recomputable?(op, _mode) when op in @never, do: false
-  defp recomputable?(_op, :aggressive), do: true
-
-  defp recomputable?(op, :conservative),
-    do: op in @unary or op in @binary or op in @reductions or op in [:elem, :metadata]
-
   # Whether an operand of `node`, looking through views, is the result of an
   # operation a compiler does not merge into its reader, such as a `dot`.
   defp reads_unmerged?(node) do
@@ -1097,58 +1037,6 @@ defmodule Nx.Defn.Recompute do
       %T{data: %Expr{op: op}} = operand when op in @views -> reads_unmerged?(operand)
       %T{data: %Expr{op: op}} -> op in @never
     end)
-  end
-
-  # An operation a compiler can merge into the loop of its neighbours.
-  defp fusible?(%T{data: %Expr{op: op}}),
-    do: op in @unary or op in @binary or op in @reductions or op in @views
-
-  # Whether an operation that is not part of the function and that cannot be
-  # merged with `node` reads it, directly or through views. The gradient
-  # then needs `node` in memory whether it is kept or computed again.
-  defp materialized_backward?(%T{data: %Expr{op: op}}, _graph) when op in @views, do: false
-  defp materialized_backward?(node, graph), do: materialized_backward?([node], graph, %{})
-
-  defp materialized_backward?([], _graph, _seen), do: false
-
-  defp materialized_backward?([%T{data: %Expr{id: id}} = node | rest], graph, seen) do
-    users = if is_map_key(seen, id), do: [], else: Map.get(graph.users, id, [])
-
-    Enum.any?(users, fn user ->
-      not is_map_key(graph.forward, user.data.id) and not (fusible?(node) and fusible?(user))
-    end) or
-      materialized_backward?(
-        Enum.filter(users, &(&1.data.op in @views)) ++ rest,
-        graph,
-        Map.put(seen, id, true)
-      )
-  end
-
-  # An operation whose result is under a quarter of the size of its operands.
-  # Keeping it costs little.
-  defp reduction?(node) do
-    operands = node |> operand_nodes() |> Enum.map(&bytes/1) |> Enum.sum()
-    bytes(node) * 4 < operands
-  end
-
-  # How many operations of the function are between `node` and the first
-  # operation outside of the function that reads it.
-  defp distance(%T{data: %Expr{id: id}}, _graph, memo) when is_map_key(memo, id),
-    do: {Map.fetch!(memo, id), memo}
-
-  defp distance(%T{data: %Expr{id: id}}, graph, memo) when not is_map_key(graph.forward, id),
-    do: {0, Map.put(memo, id, 0)}
-
-  defp distance(%T{data: %Expr{id: id}}, graph, memo) do
-    {distance, memo} =
-      graph.users
-      |> Map.get(id, [])
-      |> Enum.reduce({1_000_000, memo}, fn user, {distance, memo} ->
-        {user_distance, memo} = distance(user, graph, memo)
-        {min(distance, user_distance + 1), memo}
-      end)
-
-    {distance, Map.put(memo, id, distance)}
   end
 
   # An estimate of the work of an operation, in bytes moved: what it reads
