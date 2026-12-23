@@ -372,6 +372,98 @@ defmodule Nx.Defn.RecomputeTest do
     end
   end
 
+  describe "candidates/3 and search/3" do
+    setup do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32) |> Nx.divide(100)
+      layers = fn w -> Enum.reduce(0..5, x, &(&2 |> Nx.dot(w[&1]) |> Nx.tanh())) |> Nx.sum() end
+      {value, grads} = Nx.Defn.debug_expr(&Recompute.trace(&1, layers)).(w)
+      %{w: w, layers: layers, value: value, grads: grads}
+    end
+
+    test "candidates/3 lists options from the lowest estimate to the highest" do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+
+      candidates = Recompute.candidates(value, grads)
+      estimates = Enum.map(candidates, &elem(&1, 1))
+
+      assert hd(estimates) == Enum.min(estimates)
+      assert List.last(estimates) == Recompute.plan(value, grads).estimated_peak
+
+      # Each is a budget the planner stops at with the estimate it names.
+      for {options, estimate} <- candidates do
+        assert Recompute.plan(value, grads, options).estimated_peak == estimate
+        assert options[:copies] in [:auto, :shared]
+      end
+    end
+
+    test "search/3 keeps the candidate measured to take the least", context do
+      %{w: w, layers: layers, value: traced_value, grads: traced_grads} = context
+
+      # Favors shared copies with the value tied, whatever the estimate.
+      measure = fn options ->
+        send(self(), {:measured, options})
+        if options[:copies] == :shared and options[:tie_value] == true, do: 10, else: 100
+      end
+
+      found = Recompute.search(traced_value, traced_grads, measure: measure, max_measured: 6)
+
+      assert found.memory == 10
+      assert found.options[:copies] == :shared
+      assert found.options[:tie_value] == true
+      assert length(found.measured) == 6
+      for _ <- 1..6, do: assert_received({:measured, _options})
+      refute_received {:measured, _options}
+
+      {value, grad} = Nx.Defn.value_and_grad(w, layers)
+      {new_value, new_grad} = Recompute.value_and_grad(w, layers, found.options)
+      Nx.Testing.assert_all_close(new_value, value)
+      Nx.Testing.assert_all_close(new_grad, grad)
+    end
+
+    test "search/3 keeps the fastest candidate that fits the budget",
+         %{value: value, grads: grads} do
+      # Memory falls and time rises with each tie.
+      measure = fn options ->
+        cond do
+          options[:tie_gradients] -> {40, 30}
+          options[:tie_value] -> {50, 20}
+          true -> {100, 10}
+        end
+      end
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: 60)
+      assert {found.memory, found.time} == {50, 20}
+      assert found.options[:tie_value] == true
+      refute found.options[:tie_gradients]
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: 1000)
+      assert {found.memory, found.time} == {100, 10}
+
+      # Nothing fits, or no budget: the fastest of those near the least.
+      found = Recompute.search(value, grads, measure: measure, memory_budget: 1)
+      assert {found.memory, found.time} == {40, 30}
+
+      found = Recompute.search(value, grads, measure: measure, memory_slack: 0.25)
+      assert {found.memory, found.time} == {50, 20}
+    end
+
+    test "search/3 without a time keeps what computes the least again",
+         %{value: value, grads: grads} do
+      found = Recompute.search(value, grads, measure: fn _options -> 100 end, max_measured: 40)
+
+      works =
+        for {options, _, _, nil} <- found.measured,
+            do: Recompute.plan(value, grads, options).again_work
+
+      assert found.time == nil
+      assert length(Enum.uniq(works)) > 1
+      assert Recompute.plan(value, grads, found.options).again_work == Enum.min(works)
+    end
+  end
+
   defp gelu_layers(x, {w1, w2}) do
     gelu = fn h ->
       Nx.multiply(h, Nx.multiply(0.5, Nx.add(1.0, Nx.erf(Nx.divide(h, 1.4142135)))))

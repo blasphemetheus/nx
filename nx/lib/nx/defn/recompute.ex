@@ -56,13 +56,24 @@ defmodule Nx.Defn.Recompute do
   def value_and_grad(var_or_vars, fun, opts \\ []) when is_function(fun, 1) do
     Nx.Defn.jit_apply(
       fn var_or_vars ->
-        seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
-        {value, gradients} = Nx.Defn.Grad.transform(var_or_vars, fun, & &1, seed)
+        {value, gradients} = trace(var_or_vars, fun)
         {value, recompute(value, gradients, opts)}
       end,
       [var_or_vars],
       on_conflict: :reuse
     )
+  end
+
+  @doc """
+  Returns the value and the gradient of `fun` as expressions with the seed
+  of the gradient marked, for `plan/3`, `candidates/3` and `search/3`.
+
+  It is to be called while a function is traced, such as inside
+  `Nx.Defn.debug_expr/1`.
+  """
+  def trace(var_or_vars, fun) when is_function(fun, 1) do
+    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+    Nx.Defn.Grad.transform(var_or_vars, fun, & &1, seed)
   end
 
   @doc """
@@ -213,6 +224,134 @@ defmodule Nx.Defn.Recompute do
       again_work: again |> Enum.map(&work/1) |> Enum.sum(),
       estimated_peak: plan.estimated_peak
     }
+  end
+
+  @doc """
+  Lists options for `value_and_grad/3` worth measuring, each with the
+  estimate of its plan, from the lowest estimate to the highest.
+
+  The estimate of `:memory_budget` does not see what a compiler merges nor
+  the order it runs operations in, and which order of drops, which copies
+  and which ties take the least memory differs from one function and one
+  compiler to the next. This lists the plans the budget goes through on
+  its way down, for each order of drops, with each choice of copies and of
+  ties. `search/3` compiles them and keeps the best.
+
+  `value` and `gradients` are as in `plan/3`. `opts` are options of `plan/3`
+  that every candidate starts from.
+  """
+  def candidates(value, gradients, opts \\ []) do
+    searches = [
+      [budget_order: :estimate],
+      [budget_order: :spread],
+      [budget_order: :spread, budget_flat_drops: 2]
+    ]
+
+    variants =
+      for ties <- [[tie_value: true, tie_gradients: true], [tie_value: true], []],
+          copies <- [:auto, :shared],
+          do: [copies: copies] ++ ties
+
+    for {search, search_index} <- Enum.with_index(searches),
+        {stop, keep} <- stops(value, gradients, opts ++ search),
+        {variant, variant_index} <- Enum.with_index(variants) do
+      # Estimates within a twentieth of each other are taken to be the same,
+      # so that every variant of the lowest ones comes before the next.
+      level = if stop > 0, do: round(:math.log(stop) / :math.log(1.05)), else: 0
+      options = opts ++ [memory_budget: stop] ++ search ++ variant
+
+      {{level, variant_index, search_index}, {Enum.sort(Map.keys(keep)), variant},
+       {options, stop}}
+    end
+    |> Enum.sort_by(&elem(&1, 0))
+    # Two orders of drops that keep the same results give the same gradient.
+    |> Enum.uniq_by(&elem(&1, 1))
+    |> Enum.map(&elem(&1, 2))
+  end
+
+  # The estimates a budget of zero goes through with what is kept at each,
+  # each estimate at least a twentieth under the one before it. A budget
+  # equal to one of them stops there.
+  defp stops(value, gradients, opts) do
+    [first | rest] = cut(value, gradients, opts ++ [memory_budget: 0]).budget_stops
+
+    rest
+    |> Enum.reduce([first], fn {stop, _keep} = next, [{last, _last_keep} | _] = stops ->
+      if stop <= last * 0.95, do: [next | stops], else: stops
+    end)
+    |> Enum.reverse()
+  end
+
+  @doc """
+  Finds the options for `value_and_grad/3` that take the least memory, or
+  the fastest that fit a budget, by measuring.
+
+  It lists the candidates of `candidates/3` for `value` and `gradients`,
+  which are as in `plan/3` and come from `trace/2`, and calls `:measure`
+  with the options of each, lowest estimate first. `:measure` returns the
+  bytes the gradient takes with those options, which for a compiler that
+  reports the memory of a program means compiling it:
+
+      {value, gradients} =
+        Nx.Defn.debug_expr(fn w, x -> Nx.Defn.Recompute.trace(w, &loss(&1, x)) end).(w, x)
+
+      measure = fn options ->
+        gradient = fn w, x -> Nx.Defn.Recompute.value_and_grad(w, &loss(&1, x), options) end
+        executable = EXLA.to_executable(gradient, [w, x])
+        EXLA.Executable.memory_stats(executable).temp_size_in_bytes
+      end
+
+      found = Nx.Defn.Recompute.search(value, gradients, measure: measure)
+      Nx.Defn.Recompute.value_and_grad(w, &loss(&1, x), found.options)
+
+  ## Options
+
+    * `:measure` - required, as above. It may return `{bytes, time}` in
+      place of the bytes, with the time the gradient takes in any unit,
+      which means running it.
+    * `:memory_budget` - a number of bytes. Of the candidates measured to
+      fit, the fastest is kept. Without a budget, or when none fits, the
+      fastest of those within `:memory_slack` of the least memory is kept.
+    * `:memory_slack` - a fraction of the least memory measured. Defaults
+      to `0.05`.
+    * `:max_measured` - how many candidates to measure. Defaults to `8`.
+
+  Any other option is one of `plan/3` that every candidate starts from.
+
+  When `:measure` returns no time, the fastest is taken to be the candidate
+  that computes the least again, by the count of `plan/3`. That count does
+  not see what the ties cost.
+
+  Returns a map with the `:options` to pass to `value_and_grad/3`, the
+  `:memory` and the `:time` measured for them, and `:measured`, a list of
+  `{options, estimate, memory, time}` for every candidate measured. The
+  time is `nil` when `:measure` returned none.
+  """
+  def search(value, gradients, opts) do
+    {measure, opts} = Keyword.pop!(opts, :measure)
+    {budget, opts} = Keyword.pop(opts, :memory_budget)
+    {slack, opts} = Keyword.pop(opts, :memory_slack, 0.05)
+    {max_measured, opts} = Keyword.pop(opts, :max_measured, 8)
+
+    measured =
+      for {options, estimate} <- value |> candidates(gradients, opts) |> Enum.take(max_measured) do
+        case measure.(options) do
+          {memory, time} -> {options, estimate, memory, time}
+          memory -> {options, estimate, memory, nil}
+        end
+      end
+
+    least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
+    fits = if budget && least <= budget, do: budget, else: least * (1 + slack)
+
+    {options, _estimate, memory, time} =
+      measured
+      |> Enum.filter(&(elem(&1, 2) <= fits))
+      |> Enum.min_by(fn {options, _estimate, memory, time} ->
+        {time || plan(value, gradients, options).again_work, memory}
+      end)
+
+    %{options: options, memory: memory, time: time, measured: measured}
   end
 
   defp computed_again(%T{data: %Expr{id: id}} = node, keep, again) do
@@ -374,18 +513,39 @@ defmodule Nx.Defn.Recompute do
     steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, &2))
     readers = reader_steps(tangent, steps)
 
+    # The search of a budget estimates the peak once per kept result per
+    # drop, so what does not depend on the kept results is worked out here:
+    # the results from the deepest to the shallowest with their operands,
+    # and what each counts for.
+    order =
+      needed
+      |> Map.values()
+      |> Enum.sort_by(&(-Map.fetch!(depths, &1.data.id)))
+      |> Enum.map(&{&1.data.id, Enum.map(operand_nodes(&1), fn operand -> operand.data.id end)})
+
+    counted =
+      Map.new(needed, fn {id, node} ->
+        cond do
+          input?(node) -> {id, :input}
+          node.data.op in @scoped -> {id, :scoped}
+          merged_or_view?(node) -> {id, :merged}
+          true -> {id, bytes(node)}
+        end
+      end)
+
     estimate = %{
-      needed: needed,
+      order: order,
+      counted: counted,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
       gradient: gradient_held(tangent, steps, readers),
       overhead: Keyword.get(opts, :recompute_overhead, 0)
     }
 
-    keep =
+    {keep, stops} =
       case opts[:memory_budget] do
         nil ->
-          keep
+          {keep, [{estimated_peak(keep, estimate), keep}]}
 
         budget ->
           search = %{
@@ -403,7 +563,8 @@ defmodule Nx.Defn.Recompute do
       tangent: tangent,
       forward: forward,
       backward: backward,
-      estimated_peak: estimated_peak(keep, estimate)
+      estimated_peak: estimated_peak(keep, estimate),
+      budget_stops: Enum.reverse(stops)
     }
   end
 
@@ -494,14 +655,19 @@ defmodule Nx.Defn.Recompute do
   # `search.flat` is the number of drops in a row that may leave the
   # estimate as it is, in case a later one lowers it. Such drops are undone
   # when none does.
-  defp within_budget(keep, peak, budget, search, estimate),
-    do: within_budget(keep, peak, {keep, peak}, search.flat, budget, search, estimate)
+  #
+  # Returns the kept results and the estimates the search went through with
+  # what was kept at each, from the last to the first.
+  defp within_budget(keep, peak, budget, search, estimate) do
+    best = {keep, peak, [{peak, keep}]}
+    within_budget(keep, peak, best, search.flat, budget, search, estimate)
+  end
 
-  defp within_budget(_keep, _peak, {best, best_peak}, _flat, budget, _search, _estimate)
+  defp within_budget(_keep, _peak, {best, best_peak, stops}, _flat, budget, _search, _estimate)
        when best_peak <= budget,
-       do: best
+       do: {best, stops}
 
-  defp within_budget(keep, peak, {best, best_peak}, flat, budget, search, estimate) do
+  defp within_budget(keep, peak, {best, best_peak, stops}, flat, budget, search, estimate) do
     next =
       for {id, node} <- keep,
           not is_map_key(search.fixed, id),
@@ -516,14 +682,16 @@ defmodule Nx.Defn.Recompute do
     case next do
       {_first, new_peak, _work, _depth, id} when new_peak < best_peak ->
         keep = Map.delete(keep, id)
-        within_budget(keep, new_peak, {keep, new_peak}, search.flat, budget, search, estimate)
+        best = {keep, new_peak, [{new_peak, keep} | stops]}
+        within_budget(keep, new_peak, best, search.flat, budget, search, estimate)
 
       {_first, new_peak, _work, _depth, id} ->
         keep = Map.delete(keep, id)
-        within_budget(keep, new_peak, {best, best_peak}, flat - 1, budget, search, estimate)
+        best = {best, best_peak, stops}
+        within_budget(keep, new_peak, best, flat - 1, budget, search, estimate)
 
       nil ->
-        best
+        {best, stops}
     end
   end
 
@@ -541,20 +709,17 @@ defmodule Nx.Defn.Recompute do
   # Returns the estimate and the part of it that is computed again, each
   # the most at any one step.
   defp estimated_peaks(keep, estimate) do
-    %{needed: needed, depths: depths, steps: steps, gradient: gradient, overhead: overhead} =
+    %{order: order, counted: counted, steps: steps, gradient: gradient, overhead: overhead} =
       estimate
 
     # The first and the last step that reach each result through results
     # that are not kept.
     spans =
-      needed
-      |> Map.values()
-      |> Enum.sort_by(&(-Map.fetch!(depths, &1.data.id)))
-      |> Enum.reduce(steps, fn %T{data: %Expr{id: id}} = node, spans ->
+      Enum.reduce(order, steps, fn {id, operands}, spans ->
         case spans do
           %{^id => {low, high}} when not is_map_key(keep, id) ->
-            Enum.reduce(operand_nodes(node), spans, fn operand, spans ->
-              Map.update(spans, operand.data.id, {low, high}, fn {other_low, other_high} ->
+            Enum.reduce(operands, spans, fn operand, spans ->
+              Map.update(spans, operand, {low, high}, fn {other_low, other_high} ->
                 {min(low, other_low), max(high, other_high)}
               end)
             end)
@@ -564,21 +729,17 @@ defmodule Nx.Defn.Recompute do
         end
       end)
 
+    # A merged result computed again takes nothing and is left out.
     held =
-      for {id, {low, high}} <- spans, node = Map.fetch!(needed, id), not input?(node) do
+      for {id, {low, high}} <- spans,
+          count = Map.fetch!(counted, id),
+          count != :input,
+          is_map_key(keep, id) or count != :merged do
         cond do
           # Held from the function, before the first step of the gradient.
-          is_map_key(keep, id) ->
-            {:kept, {-1, high, bytes(node)}}
-
-          node.data.op in @scoped ->
-            :scoped
-
-          merged_or_view?(node) ->
-            {:again, {low, high, 0}}
-
-          true ->
-            {:again, {low, high, bytes(node)}}
+          is_map_key(keep, id) -> {:kept, {-1, high, bytes(Map.fetch!(keep, id))}}
+          count == :scoped -> :scoped
+          true -> {:again, {low, high, count}}
         end
       end
 
