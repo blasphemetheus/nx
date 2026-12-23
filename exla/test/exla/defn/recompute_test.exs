@@ -1,0 +1,141 @@
+defmodule EXLA.Defn.RecomputeTest do
+  use EXLA.Case, async: true
+
+  import Nx.Defn
+
+  alias Nx.Defn.Recompute
+
+  setup do
+    Nx.default_backend(EXLA.Backend)
+    :ok
+  end
+
+  defn gelu(h), do: h * 0.5 * (1.0 + Nx.erf(h / 1.4142135))
+
+  defn layers(w, x) do
+    x = gelu(Nx.dot(x, w[0]))
+    x = gelu(Nx.dot(x, w[1]))
+    x = gelu(Nx.dot(x, w[2]))
+    x = gelu(Nx.dot(x, w[3]))
+    Nx.sum(x)
+  end
+
+  defn with_cond(w, x) do
+    h = Nx.tanh(Nx.dot(x, w[0]))
+    h = if Nx.sum(h) > 0, do: Nx.dot(h, w[1]), else: Nx.dot(Nx.cos(h), w[2])
+    Nx.sum(Nx.tanh(Nx.dot(Nx.tanh(h), w[3])))
+  end
+
+  defn with_while(w, x) do
+    h = Nx.tanh(Nx.dot(x, w[0]))
+
+    {h, _i} =
+      while {h, i = 0}, i < 3 do
+        {Nx.sin(h) * 0.5 + h, i + 1}
+      end
+
+    Nx.sum(Nx.tanh(Nx.dot(Nx.tanh(h), w[1])))
+  end
+
+  defp random(shape, seed) do
+    {tensor, _key} = Nx.Random.normal(Nx.Random.key(seed), 0.0, 0.2, shape: shape, type: :f32)
+    tensor
+  end
+
+  defp temp_bytes(fun, args),
+    do: EXLA.Executable.memory_stats(EXLA.to_executable(fun, args)).temp_size_in_bytes
+
+  defp assert_same_gradient(loss, w, x, options) do
+    {value, grad} = EXLA.jit(fn w, x -> Nx.Defn.value_and_grad(w, &loss.(&1, x)) end).(w, x)
+
+    {new_value, new_grad} =
+      EXLA.jit(fn w, x -> Recompute.value_and_grad(w, &loss.(&1, x), options) end).(w, x)
+
+    assert_all_close(new_value, value, rtol: 1.0e-4)
+    assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
+  end
+
+  @options [
+    [],
+    [recompute_price: 0.003],
+    [recompute_price: 0.003, whole_recomputations: true],
+    [recompute_price: 0],
+    [copies: :per_reader],
+    [memory_budget: 0],
+    [memory_budget: 0, copies: :shared, tie_value: true],
+    [memory_budget: 0, tie_value: true, tie_gradients: true]
+  ]
+
+  describe "value_and_grad/3" do
+    test "matches Nx.Defn.value_and_grad/2" do
+      w = random({4, 16, 16}, 1)
+      x = random({32, 16}, 2)
+
+      for options <- @options do
+        assert_same_gradient(&layers/2, w, x, options)
+      end
+    end
+
+    test "matches for a function with a cond, which runs once" do
+      w = random({4, 16, 16}, 3)
+
+      for options <- @options, x <- [random({32, 16}, 4), Nx.negate(random({32, 16}, 4))] do
+        assert_same_gradient(&with_cond/2, w, x, options)
+      end
+    end
+
+    test "matches for a function with a while, which runs once" do
+      w = random({2, 16, 16}, 5)
+      x = random({32, 16}, 6)
+
+      for options <- @options do
+        assert_same_gradient(&with_while/2, w, x, options)
+      end
+    end
+
+    # A dot of a layer is 2 MB. The plain gradient holds the results of the
+    # four layers, and the copies of what is computed again are not merged
+    # back into the results of the function.
+    test "takes less memory than the plain gradient" do
+      w = Nx.template({4, 256, 256}, :f32)
+      x = Nx.template({2048, 256}, :f32)
+
+      plain = temp_bytes(fn w, x -> Nx.Defn.value_and_grad(w, &layers(&1, x)) end, [w, x])
+      cut = temp_bytes(fn w, x -> Recompute.value_and_grad(w, &layers(&1, x)) end, [w, x])
+
+      assert cut < 0.8 * plain
+    end
+  end
+
+  describe "search/3" do
+    test "finds options that take no more memory than the cut alone" do
+      w = random({4, 128, 128}, 7)
+      x = random({512, 128}, 8)
+
+      gradient = fn options ->
+        fn w, x -> Recompute.value_and_grad(w, &layers(&1, x), options) end
+      end
+
+      {value, gradients} =
+        Nx.Defn.debug_expr(fn w, x -> Recompute.trace(w, &layers(&1, x)) end).(w, x)
+
+      found = Recompute.search(value, gradients, measure: &temp_bytes(gradient.(&1), [w, x]))
+
+      assert found.memory <= temp_bytes(gradient.([]), [w, x])
+      assert found.memory == temp_bytes(gradient.(found.options), [w, x])
+      assert_same_gradient(&layers/2, w, x, found.options)
+
+      # With a budget between the two, it finds a plan that fits.
+      budget = div(found.memory + temp_bytes(gradient.([]), [w, x]), 2)
+
+      fits =
+        Recompute.search(value, gradients,
+          measure: &temp_bytes(gradient.(&1), [w, x]),
+          memory_budget: budget
+        )
+
+      assert fits.memory <= budget
+      assert_same_gradient(&layers/2, w, x, fits.options)
+    end
+  end
+end
