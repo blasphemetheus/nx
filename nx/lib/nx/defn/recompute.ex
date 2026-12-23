@@ -101,6 +101,12 @@ defmodule Nx.Defn.Recompute do
       keeping it adds a buffer and undoes the merge. `:infinity` never
       keeps one. Defaults to `1`.
 
+    * `:copies` - `:shared` makes one copy of a result computed again,
+      which every operation of the gradient that needs it reads. The copy
+      runs for the first of them and is held for the others.
+      `:per_reader` makes one copy for each of them, so nothing is held
+      and the work is repeated. Defaults to `:shared`.
+
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
     * `:ban_reductions` - keeps a result under a quarter of the size of its
@@ -301,7 +307,7 @@ defmodule Nx.Defn.Recompute do
   # cannot merge the copy with the original, nor run it before that
   # operation could run.
   defp recompute(value, gradients, opts) do
-    plan = cut(value, gradients, opts)
+    plan = value |> cut(gradients, opts) |> Map.put(:copies, Keyword.get(opts, :copies, :shared))
 
     {gradients, _acc} =
       Composite.traverse(gradients, {%{}, %{}}, fn gradient, acc ->
@@ -323,8 +329,12 @@ defmodule Nx.Defn.Recompute do
     {in_tangent, others} =
       node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
 
-    {new_in_tangent, {rewritten, copies}} =
+    {new_in_tangent, {rewritten, shared}} =
       Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
+
+    # With one copy per reader, an operation starts from no copies and
+    # those it makes are not handed on.
+    copies = if plan.copies == :per_reader, do: %{}, else: shared
 
     # The results of the function to compute again for this operation. It
     # reads them directly, or through operations only the gradient uses.
@@ -345,8 +355,11 @@ defmodule Nx.Defn.Recompute do
         Map.put(copies, old.data.id, new.data)
       end)
 
-    {new_others, {rewritten, copies}} =
+    {new_others, {with_others, copies}} =
       Enum.map_reduce(others, {rewritten, copies}, &rebuild(&1, plan, &2))
+
+    {rewritten, copies} =
+      if plan.copies == :per_reader, do: {rewritten, shared}, else: {with_others, copies}
 
     node = replace_operands(node, Enum.zip(in_tangent ++ others, new_in_tangent ++ new_others))
     {node, {Map.put(rewritten, id, node.data), copies}}
