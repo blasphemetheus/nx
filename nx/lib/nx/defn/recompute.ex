@@ -101,11 +101,21 @@ defmodule Nx.Defn.Recompute do
       keeping it adds a buffer and undoes the merge. `:infinity` never
       keeps one. Defaults to `1`.
 
+    * `:whole_recomputations` - when `true`, the result of an element-wise
+      operation or of a reduction is kept only if the operation reads the
+      result of a `dot` or `conv`. A recomputation then starts from results
+      a compiler has in memory anyway and covers the whole chain after
+      them, which the compiler can merge into the operation that reads the
+      end of it. Stopping halfway leaves a piece it runs on its own.
+      Defaults to `false`.
+
     * `:copies` - `:shared` makes one copy of a result computed again,
       which every operation of the gradient that needs it reads. The copy
       runs for the first of them and is held for the others.
       `:per_reader` makes one copy for each of them, so nothing is held
-      and the work is repeated. Defaults to `:shared`.
+      and the work is repeated. `:auto` shares the copies of `dot` and
+      `conv` and makes one copy per reader of everything else. Defaults to
+      `:shared`.
 
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
@@ -174,6 +184,7 @@ defmodule Nx.Defn.Recompute do
     views? = Keyword.get(opts, :recompute_views, false)
     factor = Keyword.get(opts, :distance_weight, 1.0)
     merged_keep_cost = Keyword.get(opts, :merged_keep_cost, 1)
+    whole? = Keyword.get(opts, :whole_recomputations, false)
 
     {distances, _memo} =
       if factor == 1.0,
@@ -200,6 +211,9 @@ defmodule Nx.Defn.Recompute do
               :infinity
 
             merged? and merged_keep_cost == :infinity ->
+              :infinity
+
+            merged? and whole? and not reads_unmerged?(node) ->
               :infinity
 
             true ->
@@ -333,16 +347,19 @@ defmodule Nx.Defn.Recompute do
       Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
 
     # With one copy per reader, an operation starts from no copies and
-    # those it makes are not handed on.
-    copies = if plan.copies == :per_reader, do: %{}, else: shared
+    # those it makes are not handed on. With :auto only the copies of
+    # expensive operations are handed on, and the next reader takes them
+    # through its own barrier like a kept result.
+    copies = if plan.copies == :shared, do: shared, else: %{}
+    held = if plan.copies == :auto, do: shared, else: %{}
 
     # The results of the function to compute again for this operation. It
     # reads them directly, or through operations only the gradient uses.
     {again, _seen} = Enum.reduce(others, {%{}, %{}}, &again(&1, plan, &2))
     again = Map.values(again)
 
-    {leaves, _seen} = Enum.reduce(again, {%{}, %{}}, &leaves(&1, plan, copies, &2))
-    leaves = Map.values(leaves)
+    {leaves, _seen} = Enum.reduce(again, {%{}, %{}}, &leaves(&1, plan, {copies, held}, &2))
+    {leaf_ids, leaves} = Enum.unzip(leaves)
 
     # The copies wait for the operands that depend on the seed.
     {new_leaves, new_in_tangent} =
@@ -351,15 +368,25 @@ defmodule Nx.Defn.Recompute do
         else: (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
 
     copies =
-      Enum.zip_reduce(leaves, new_leaves, copies, fn old, new, copies ->
-        Map.put(copies, old.data.id, new.data)
+      Enum.zip_reduce(leaf_ids, new_leaves, copies, fn id, new, copies ->
+        Map.put(copies, id, new.data)
       end)
 
     {new_others, {with_others, copies}} =
       Enum.map_reduce(others, {rewritten, copies}, &rebuild(&1, plan, &2))
 
     {rewritten, copies} =
-      if plan.copies == :per_reader, do: {rewritten, shared}, else: {with_others, copies}
+      case plan.copies do
+        :shared ->
+          {with_others, copies}
+
+        :per_reader ->
+          {rewritten, shared}
+
+        :auto ->
+          {rewritten,
+           Map.merge(Map.filter(copies, fn {_id, data} -> data.op in @never end), shared)}
+      end
 
     node = replace_operands(node, Enum.zip(in_tangent ++ others, new_in_tangent ++ new_others))
     {node, {Map.put(rewritten, id, node.data), copies}}
@@ -408,17 +435,26 @@ defmodule Nx.Defn.Recompute do
 
   # The kept results and inputs that `node` is computed from and that no
   # earlier copy reads.
-  defp leaves(%T{data: %Expr{id: id, op: op}} = node, plan, copies, {leaves, seen} = acc) do
+  defp leaves(
+         %T{data: %Expr{id: id, op: op}} = node,
+         plan,
+         {copies, held} = made,
+         {leaves, seen} = acc
+       ) do
     cond do
       is_map_key(seen, id) or is_map_key(copies, id) or op == :constant ->
         acc
+
+      # A copy an earlier reader made and handed on.
+      is_map_key(held, id) ->
+        {Map.put(leaves, id, %{node | data: Map.fetch!(held, id)}), Map.put(seen, id, true)}
 
       input?(node) or is_map_key(plan.keep, id) ->
         {Map.put(leaves, id, node), Map.put(seen, id, true)}
 
       true ->
         acc = {leaves, Map.put(seen, id, true)}
-        Enum.reduce(operand_nodes(node), acc, &leaves(&1, plan, copies, &2))
+        Enum.reduce(operand_nodes(node), acc, &leaves(&1, plan, made, &2))
     end
   end
 
@@ -509,6 +545,15 @@ defmodule Nx.Defn.Recompute do
 
   defp recomputable?(op, :conservative),
     do: op in @unary or op in @binary or op in @reductions or op in [:elem, :metadata]
+
+  # Whether an operand of `node`, looking through views, is the result of an
+  # operation a compiler does not merge into its reader, such as a `dot`.
+  defp reads_unmerged?(node) do
+    Enum.any?(operand_nodes(node), fn
+      %T{data: %Expr{op: op}} = operand when op in @views -> reads_unmerged?(operand)
+      %T{data: %Expr{op: op}} -> op in @never
+    end)
+  end
 
   # An operation a compiler can merge into the loop of its neighbours.
   defp fusible?(%T{data: %Expr{op: op}}),
