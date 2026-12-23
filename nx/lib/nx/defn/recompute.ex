@@ -160,6 +160,12 @@ defmodule Nx.Defn.Recompute do
       needs it, taking the gradient to read the function from its last
       operation to its first. It does not count the gradient's own
       results, so the program takes more than the budget.
+    * `:budget_order` - which kept result `:memory_budget` drops next.
+      `:estimate`, the default, drops the one that lowers the estimate
+      most, which on a stack of layers is a run of the first ones.
+      `:spread` drops, among those that lower the estimate, the one that
+      leaves the least to compute again at any one point of the gradient,
+      which on a stack of layers is every second one.
 
     * `:ban_materialized_backward` - keeps a result that an operation of
       the gradient reads and cannot be merged with, such as a `dot`
@@ -347,7 +353,8 @@ defmodule Nx.Defn.Recompute do
 
         budget ->
           fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
-          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate)
+          order = Keyword.get(opts, :budget_order, :estimate)
+          within_budget(keep, estimated_peak(keep, estimate), budget, order, fixed, estimate)
       end
 
     %{
@@ -374,22 +381,30 @@ defmodule Nx.Defn.Recompute do
   end
 
   # Drops kept results, one at a time, until the estimate fits the budget
-  # or no single drop lowers it. Each time it drops the one that lowers the
-  # estimate most, and among those the cheapest to compute again.
-  defp within_budget(keep, peak, budget, _fixed, _estimate) when peak <= budget, do: keep
+  # or no single drop lowers it. With the `:estimate` order it drops the one
+  # that lowers the estimate most each time. With the `:spread` order it
+  # drops, among those that lower the estimate, the one that leaves the
+  # least computed again at any one read. Ties go to the cheapest to compute
+  # again, then to the one nearest the inputs.
+  defp within_budget(keep, peak, budget, _order, _fixed, _estimate) when peak <= budget, do: keep
 
-  defp within_budget(keep, peak, budget, fixed, estimate) do
+  defp within_budget(keep, peak, budget, order, fixed, estimate) do
     best =
-      for {id, node} <- keep, not is_map_key(fixed, id), node.data.op not in @scoped do
-        {estimated_peak(Map.delete(keep, id), estimate), work(node), id}
+      for {id, node} <- keep,
+          not is_map_key(fixed, id),
+          node.data.op not in @scoped,
+          {new_peak, again} = estimated_peaks(Map.delete(keep, id), estimate),
+          new_peak < peak do
+        first = if order == :spread, do: again, else: new_peak
+        {first, new_peak, work(node), Map.fetch!(estimate.depths, id), id}
       end
       |> Enum.min(fn -> nil end)
 
     case best do
-      {new_peak, _work, id} when new_peak < peak ->
-        within_budget(Map.delete(keep, id), new_peak, budget, fixed, estimate)
+      {_first, new_peak, _work, _depth, id} ->
+        within_budget(Map.delete(keep, id), new_peak, budget, order, fixed, estimate)
 
-      _ ->
+      nil ->
         keep
     end
   end
@@ -403,7 +418,10 @@ defmodule Nx.Defn.Recompute do
   # computed again is held from the deepest read that needs it to the
   # shallowest, and only those of operations a compiler does not merge into
   # their reader are counted.
-  defp estimated_peak(keep, %{read: read, needed: needed, depths: depths}) do
+  #
+  # Returns the estimate and the part of it that is computed again, each
+  # the most at any one read.
+  defp estimated_peaks(keep, %{read: read, needed: needed, depths: depths}) do
     start = for {id, _node} <- read, into: %{}, do: {id, {depths[id], depths[id]}}
 
     # The shallowest and the deepest read that reach each result through
@@ -437,16 +455,23 @@ defmodule Nx.Defn.Recompute do
       end
 
     if :scoped in held do
-      :infinity
+      {:infinity, :infinity}
     else
-      held
-      |> Enum.flat_map(fn {low, _high, _bytes} -> [low] end)
-      |> Enum.uniq()
-      |> Enum.map(fn at ->
-        Enum.sum(for {low, high, bytes} <- held, low <= at and at <= high, do: bytes)
-      end)
-      |> Enum.max(fn -> 0 end)
+      again = Enum.filter(held, fn {_low, high, _bytes} -> high != :infinity end)
+      {most_at_once(held), most_at_once(again)}
     end
+  end
+
+  defp estimated_peak(keep, estimate), do: keep |> estimated_peaks(estimate) |> elem(0)
+
+  defp most_at_once(held) do
+    held
+    |> Enum.flat_map(fn {low, _high, _bytes} -> [low] end)
+    |> Enum.uniq()
+    |> Enum.map(fn at ->
+      Enum.sum(for {low, high, bytes} <- held, low <= at and at <= high, do: bytes)
+    end)
+    |> Enum.max(fn -> 0 end)
   end
 
   defp merged_or_view?(%T{data: %Expr{op: op}}),
