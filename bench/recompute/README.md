@@ -1,0 +1,50 @@
+# Benchmarks of Nx.Defn.Recompute
+
+Scripts behind the figures in the description of the prototype. They were
+written in a scratch directory, and the `mc_run*.sh` scripts still name it in
+their `B=` line: point that at this directory before running one.
+
+## Elixir
+
+Run from `exla/` with `mix run PATH/script.exs ARGS`.
+
+  * `mc_models.exs` - the three models: dense + ReLU, dense + GELU, encoder
+  * `mc_search.exs MODEL LAYERS WIDTH BATCH` - the plain gradient, then one
+    `search/3`. Environment: `BENCH_CLIENT` (`host` or `cuda`), `BUDGET_MB`,
+    `TIMED=1`, `PRICE`, `MAX_MEASURED`, `ALL=N`
+  * `mc_judge.exs` - a search from each starting cut
+  * `mc_reuse.exs` - a plan found at one batch size used at another
+  * `mc_plan_time.exs` - the time the planner takes
+  * `mc_export.exs OUTDIR` - writes the dense GELU gradient as StableHLO text,
+    plain and with the plan of the search untied, value tied and both tied
+  * `mc_run41.sh`, `mc_run45.sh`, `mc_run47.sh` - the runs over the six cases,
+    the starting cuts, and XLA's own settings
+
+The six cases are `gelu 8 1024 32768`, `relu 8 1024 32768` and
+`encoder 4 512 64` on CUDA, and `gelu 8 1024 4096`, `relu 8 1024 4096` and
+`encoder 4 256 32` on host. On CUDA pass
+`XLA_FLAGS=--xla_gpu_autotune_level=0`, or the memory varies between
+compilations.
+
+## JAX
+
+Two findings about XLA, checked against the XLA of a JAX nightly
+(0.12.3.dev20261223, CUDA 13 wheels).
+
+    uv venv --python 3.12 venv
+    uv pip install --python venv/bin/python "jax[cuda13]"
+    uv pip install --python venv/bin/python --pre -U --no-deps \
+      jax jaxlib jax-cuda13-plugin jax-cuda13-pjrt \
+      --index-url https://us-python.pkg.dev/ml-oss-artifacts-published/jax/simple/
+
+  * `jax/dense.py relu 8 1024 32768` - XLA's rematerialization pass raises
+    the memory of the plain gradient. With
+    `XLA_FLAGS="--xla_gpu_autotune_level=0 --xla_gpu_memory_limit_slop_factor=3"`
+    it takes 2030.0 MB against 1224.7 MB by default, and XLA warns that it
+    "only reduced to 2.03GiB, down from 1.17GiB originally".
+  * `jax/load.py jax/programs/*.mlir` - compiles the programs of
+    `mc_export.exs`. They compute the same and differ by barriers that fix an
+    order: 1275.1 MB untied, 889.2 MB with the value tied, 708.8 MB with both
+    ties, so the scheduler passes over an order that takes less.
+  * `jax/gelu_order.py` and `jax/gelu_recompute.py` - two smaller programs
+    written by hand that do not show the second finding.

@@ -1,0 +1,34 @@
+# Writes the program of the dense GELU gradient as text, plain and with the
+# plan the search finds on CUDA with both ties, the value tie, and no tie.
+# Usage: mix run mc_export.exs OUTDIR
+Code.require_file("mc_models.exs", __DIR__)
+
+[out] = System.argv()
+File.mkdir_p!(out)
+{layers, width, batch} = {8, 1024, 32768}
+Nx.default_backend({EXLA.Backend, client: :cuda})
+
+rand = fn shape, seed, scale ->
+  Nx.Random.key(seed) |> Nx.Random.normal(0.0, scale, shape: shape, type: :f32) |> elem(0)
+end
+
+params = %{w: rand.({layers, width, width}, 1, 0.03)}
+x = rand.({batch, width}, 2, 1.0)
+loss = fn p, x -> Models.loss(x, p, layers, &Models.dense_gelu/3) end
+plan = [memory_budget: 570_425_344, copies: :auto]
+
+programs = [
+  plain: fn p, x -> Nx.Defn.value_and_grad(p, &loss.(&1, x)) end,
+  untied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan) end,
+  value_tied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [tie_value: true]) end,
+  both_tied: fn p, x ->
+    Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [tie_value: true, tie_gradients: true])
+  end
+]
+
+for {name, gradient} <- programs do
+  memory = EXLA.Executable.memory_stats(EXLA.to_executable(gradient, [params, x], client: :cuda)).temp_size_in_bytes
+  %{mlir_module: text} = EXLA.to_mlir_module(gradient, [params, x])
+  File.write!(Path.join(out, "#{name}.mlir"), text)
+  IO.puts("#{name}: #{Float.round(memory / 1.0e6, 1)} MB with EXLA, #{byte_size(text)} bytes of text")
+end
