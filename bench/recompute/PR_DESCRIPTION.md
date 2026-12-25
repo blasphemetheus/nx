@@ -46,12 +46,13 @@ Gradient of the sum of the output with respect to all weights, f32. Memory is XL
 | CUDA encoder | 1330.6 MB, 55 ms | 978.3 MB | 419.4 MB, 67 ms |
 | host dense + GELU | 432.0 MB | 213.9 MB | 121.6 MB |
 | host dense + ReLU | 281.0 MB | 180.4 MB | 104.9 MB |
-| host encoder | 641.1 MB | 376.9 MB | 145.4 MB |
+| host encoder | 641.1 MB | 376.9 MB | 138.6 MB |
 
 * The default cut is within 4 ms of plain on five cases. The host encoder takes 164 ms against 146 ms.
-* The search without a budget leaves between 23% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals the least memory found by hand in any experiment on all six cases.
+* The search without a budget leaves between 22% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals the least memory found by hand in any experiment on all six cases.
 * Under a budget, 24 of 24 searches returned a gradient that fits. Without a time function the gradient found is within 5 ms of the one found with it.
-* A search costs the compiler's time for each candidate: 0.4 to 20 s here, and 23 s on the CUDA encoder with a time function.
+* The search starts from three cuts: the default, a `:recompute_price` of 0.003, and that price with `:whole_recomputations`. Against the default alone it changes three of twelve searches, all for the better: the host encoder goes from 145.4 MB at 189 ms to 138.6 MB at 161 ms, the CUDA encoder under a budget from 747.6 MB at 71 ms to 725.8 MB at 62 ms, and host dense + ReLU under a budget from 163.6 to 155.2 MB.
+* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8: 0.8 to 6 s on the host, 9 to 13 s on the dense models on CUDA, and 36 to 42 s on the CUDA encoder against 23 to 25 s from one start.
 * Gradients against plain: within 1.5e-7 relative on the host; on CUDA identical on the dense models and 9e-6 relative on the encoder at the default precision.
 
 ## Two findings in XLA
@@ -71,7 +72,8 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 
 ## Not done
 
-* The search does not choose the starting cut. A price beats the default on the encoder and changes nothing on the dense models.
+* Without a budget the search follows the start whose lowest estimate measures least. On the CUDA encoder that is the default, at 419.4 MB, where a price set by hand reached 397.7 MB in an earlier run.
+* The three starts cost more measurements on the dense models for the same result in five of six searches.
 * Vectorized inputs, hooks and higher-order gradients have no tests.
 * Three models is a small sample, and none has separate weights per layer.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
@@ -79,6 +81,6 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 
 ## Tests
 
-36 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`. 5 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond` and `while`.
+38 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`. 5 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond` and `while`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -46,6 +46,9 @@ defmodule Nx.Defn.Recompute do
   @scoped [:while, :cond, :block, :fun, :io_call, :runtime_call, :optional, :token, :attach_token]
   @never [:dot, :conv | @scoped]
 
+  # The cuts search/3 starts from when the caller names none.
+  @starts [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]]
+
   @doc """
   Computes the value and the gradient of `fun` as `Nx.Defn.value_and_grad/2`
   does, and keeps only the results the minimum cut selects. The gradient
@@ -272,7 +275,17 @@ defmodule Nx.Defn.Recompute do
       with `:time` the fastest of those within `:memory_slack` of it.
     * `:memory_slack` - a fraction of the least memory measured. Defaults
       to `0.05`.
-    * `:max_measured` - how many candidates to measure. Defaults to `8`.
+    * `:max_measured` - how many candidates of one start to measure.
+      Defaults to `8`.
+    * `:starts` - a list of options of `plan/3` that shape the cut, each of
+      which the candidates are listed for. Defaults to no option, a
+      `:recompute_price` of `0.003`, and that price with
+      `:whole_recomputations`, or to no option alone when `opts` has one of
+      the two. Starts that keep the same results are measured once. Without
+      a budget two candidates of each start are measured and the start that
+      takes the least is followed. With a budget every start is measured
+      down to a candidate that fits, the starts after the first with half
+      of `:max_measured`.
 
   Any other option is one of `plan/3` that every candidate starts from.
 
@@ -293,26 +306,66 @@ defmodule Nx.Defn.Recompute do
     {slack, opts} = Keyword.pop(opts, :memory_slack, 0.05)
     {max_measured, opts} = Keyword.pop(opts, :max_measured, 8)
 
+    {starts, opts} =
+      Keyword.pop_lazy(opts, :starts, fn ->
+        if Keyword.has_key?(opts, :recompute_price) or
+             Keyword.has_key?(opts, :whole_recomputations),
+           do: [[]],
+           else: @starts
+      end)
+
     measure = fn {options, estimate} -> {options, estimate, measure.(options)} end
 
-    levels = levels(value, gradients, opts)
+    # The candidates of each start, and one start of those that keep the
+    # same results with and without a budget.
+    all_levels =
+      starts
+      |> Enum.uniq_by(fn start ->
+        kept = fn options ->
+          cut(value, gradients, opts ++ start ++ options).keep |> Map.keys()
+        end
 
-    # The plans estimated to fit, from the one that computes the least again.
+        {Enum.sort(kept.([])), Enum.sort(kept.(memory_budget: 0))}
+      end)
+      |> Enum.map(&levels(value, gradients, opts ++ &1))
+
+    # The plans of each start estimated to fit, from the one that computes
+    # the least again.
     estimated_to_fit =
-      levels
-      |> Enum.reverse()
-      |> Enum.drop_while(fn [{_options, estimate} | _] -> !budget or estimate > budget end)
+      for levels <- all_levels do
+        levels
+        |> Enum.reverse()
+        |> Enum.drop_while(fn [{_options, estimate} | _] -> !budget or estimate > budget end)
+      end
 
-    # Without a budget, the first two candidates of each group, from the
-    # lowest estimate: the lowest estimate is not always the least measured.
     measured =
-      if estimated_to_fit == [],
-        do:
-          levels
-          |> Enum.flat_map(&Enum.take(&1, 2))
-          |> Enum.take(max_measured)
-          |> Enum.map(measure),
-        else: measure_down(estimated_to_fit, max_measured, budget, measure)
+      if Enum.all?(estimated_to_fit, &(&1 == [])) do
+        # Without a budget, the first two candidates of the lowest estimate
+        # of each start, and then of each further estimate of the start
+        # that took the least: the lowest estimate is not always the least
+        # measured.
+        lowest = for [lowest | _] <- all_levels, do: lowest |> Enum.take(2) |> Enum.map(measure)
+
+        least =
+          Enum.min_by(lowest, fn measured -> measured |> Enum.map(&elem(&1, 2)) |> Enum.min() end)
+
+        [_lowest | rest] = Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
+
+        Enum.concat(lowest) ++
+          (rest
+           |> Enum.flat_map(&Enum.take(&1, 2))
+           |> Enum.take(max_measured - 2)
+           |> Enum.map(measure))
+      else
+        # The first start is measured as if it were alone, and each other
+        # one with half as many measurements.
+        estimated_to_fit
+        |> Enum.with_index()
+        |> Enum.flat_map(fn {levels, index} ->
+          left = if index == 0, do: max_measured, else: div(max_measured, 2)
+          measure_down(levels, left, budget, measure)
+        end)
+      end
 
     least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
 

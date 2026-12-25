@@ -344,7 +344,12 @@ defmodule Nx.Defn.RecomputeTest do
         if options[:memory_budget] == highest and !options[:tie_gradients], do: 10, else: 100
       end
 
-      found = Recompute.search(traced_value, traced_grads, measure: measure, max_measured: 6)
+      found =
+        Recompute.search(traced_value, traced_grads,
+          measure: measure,
+          max_measured: 6,
+          starts: [[]]
+        )
 
       # Two candidates of each of the three lowest estimates are measured.
       assert found.memory == 10
@@ -392,7 +397,7 @@ defmodule Nx.Defn.RecomputeTest do
         1
       end
 
-      found = Recompute.search(value, grads, measure: measure, time: time)
+      found = Recompute.search(value, grads, measure: measure, time: time, starts: [[]])
       timed = for {options, _estimate, _memory, time} <- found.measured, time, do: options
 
       assert length(found.measured) == 8
@@ -435,6 +440,38 @@ defmodule Nx.Defn.RecomputeTest do
                0.9 * (estimates |> Enum.filter(&(2 * &1 <= budget)) |> Enum.max()) * 2
 
       assert found.memory > 2 * Enum.min(estimates)
+    end
+
+    test "search/3 follows the start that takes the least", %{value: value, grads: grads} do
+      starts = [[], [recompute_price: 0]]
+      measure = fn options -> if options[:recompute_price] == 0, do: 10, else: 100 end
+
+      found = Recompute.search(value, grads, measure: measure, starts: starts)
+      assert found.memory == 10
+      assert found.options[:recompute_price] == 0
+
+      # Two candidates of the first start, and what the second has.
+      prices = for {options, _, _, _} <- found.measured, do: options[:recompute_price]
+      assert Enum.count(prices, &is_nil/1) == 2
+      assert Enum.count(prices, &(&1 == 0)) == 2
+
+      # Under a budget each start is measured down to a candidate that fits.
+      found = Recompute.search(value, grads, measure: measure, starts: starts, memory_budget: 50)
+      assert found.memory == 10
+      assert Enum.any?(found.measured, fn {options, _, _, _} -> !options[:recompute_price] end)
+    end
+
+    test "search/3 measures starts that keep the same results once",
+         %{value: value, grads: grads} do
+      measure = fn _options -> 100 end
+      once = Recompute.search(value, grads, measure: measure, starts: [[]])
+      twice = Recompute.search(value, grads, measure: measure, starts: [[], []])
+      assert length(twice.measured) == length(once.measured)
+
+      # A cut option of the caller is the only start.
+      found = Recompute.search(value, grads, measure: measure, recompute_price: 0)
+
+      assert Enum.all?(found.measured, fn {options, _, _, _} -> options[:recompute_price] == 0 end)
     end
 
     test "search/3 without a time keeps what computes the least again",

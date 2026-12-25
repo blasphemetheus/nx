@@ -68,7 +68,9 @@ end
     # TIMED=1 gives the search a function that runs a candidate.
     timed = if System.get_env("TIMED") == "1", do: [time: fn options -> options |> recomputed.() |> time.() |> elem(1) end], else: []
     budget = if mb = System.get_env("BUDGET_MB"), do: [memory_budget: String.to_integer(mb) * 1_000_000], else: []
-    Nx.Defn.Recompute.search(value, gradients, [measure: &memory.(recomputed.(&1)), max_measured: max_measured] ++ price ++ timed ++ budget)
+    # STARTS=one searches from the default cut alone.
+    starts = if System.get_env("STARTS") == "one", do: [starts: [[]]], else: []
+    Nx.Defn.Recompute.search(value, gradients, [measure: &memory.(recomputed.(&1)), max_measured: max_measured] ++ price ++ timed ++ budget ++ starts)
   end)
 
 for {{options, estimate, real, ms}, index} <- Enum.with_index(found.measured, 1) do
