@@ -35,7 +35,7 @@ compiled = jax.jit(jax.grad(loss)).lower(w, x).compile()
 print(f"jax {jax.__version__}: {compiled.memory_analysis().temp_size_in_bytes / 2**20:.1f} MiB")
 ```
 
-On an RTX 5090 (32607 MiB) with jax and jaxlib 0.12.3.dev20261223 from the
+On an RTX 5090 (32607 MiB) with jax and jaxlib 0.12.3.dev20261224 from the
 nightly index and the CUDA 13 plugin. `--xla_gpu_autotune_level=0` is set in
 every run so that each compilation gives the same program.
 
