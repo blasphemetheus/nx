@@ -9,7 +9,7 @@ import sys
 path = sys.argv[1]
 least = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
 
-sizes = {"f32": 4, "s32": 4, "u32": 4, "f64": 8, "s64": 8, "u64": 8, "pred": 1, "u8": 1, "f16": 2}
+sizes = {"f32": 4, "s32": 4, "u32": 4, "f64": 8, "s64": 8, "u64": 8, "pred": 1, "u8": 1, "s8": 1, "f16": 2}
 lines = open(path).read().split("\n")
 start = next(i for i, line in enumerate(lines) if line.startswith("ENTRY"))
 entry = []
@@ -18,7 +18,7 @@ for line in lines[start + 1:]:
         break
     entry.append(line)
 
-define = re.compile(r"^\s*(ROOT )?%?([\w.\-]+) = (\S+) ([\w\-]+)\((.*)$")
+define = re.compile(r"^\s*(ROOT )?%?([\w.\-]+) = (\(.*?\)|\S+) ([\w\-]+)\((.*)$")
 shape = re.compile(r"(\w+)\[([\d,]*)\]")
 order, size, operands, kind = [], {}, {}, {}
 for line in entry:
