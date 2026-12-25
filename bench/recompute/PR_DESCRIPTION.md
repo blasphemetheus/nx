@@ -49,7 +49,7 @@ Gradient of the sum of the output with respect to all weights, f32. Memory is XL
 | host encoder | 641.1 MB | 376.9 MB | 138.6 MB |
 
 * The default cut is within 4 ms of plain on five cases. The host encoder takes 164 ms against 146 ms.
-* The search without a budget leaves between 22% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals the least memory found by hand in any experiment on all six cases.
+* The search without a budget leaves between 22% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals or beats the least memory found by hand on five of the six cases; the CUDA encoder is the exception, under "Not done".
 * Under a budget, 24 of 24 searches returned a gradient that fits. Without a time function the gradient found is within 5 ms of the one found with it.
 * The search starts from three cuts: the default, a `:recompute_price` of 0.003, and that price with `:whole_recomputations`. Against the default alone it changes three of twelve searches, all for the better: the host encoder goes from 145.4 MB at 189 ms to 138.6 MB at 161 ms, the CUDA encoder under a budget from 747.6 MB at 71 ms to 725.8 MB at 62 ms, and host dense + ReLU under a budget from 163.6 to 155.2 MB.
 * A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8: 0.8 to 6 s on the host, 9 to 13 s on the dense models on CUDA, and 36 to 42 s on the CUDA encoder against 23 to 25 s from one start.
