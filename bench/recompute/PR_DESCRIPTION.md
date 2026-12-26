@@ -66,6 +66,39 @@ The second explains the variation between compilations seen on CUDA through this
 
 XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks for the memory-optimized order. That order helps the plain encoder by 20% and makes the encoder under the search 28% worse.
 
+## The ties as an EXLA option
+
+The ties work around the order of one compiler, so the branch also has them in EXLA, with no knowledge of gradients. `EXLA.jit(fun, release_early: kinds)` runs `EXLA.Defn.ReleaseEarly` on the expression before it is lowered. The pass finds the operations whose result is smaller than something they read, and makes the other readers of that read it through a barrier shared with the small result. `:products` covers `dot` and `conv`, which is the weight gradient of a layer, and `:reductions` covers the value of a loss. With `:products` an element-wise reader is left alone, and with `:all_products` it waits too.
+
+The plan the search finds, with the ties of the planner taken out and those of EXLA in their place. CUDA, MB:
+
+| | no ties | `:products` | `:all_products` | `:reductions` | both | the planner's ties |
+| --- | --- | --- | --- | --- | --- | --- |
+| dense + GELU | 1275.1 | 830.5 | 830.5 | 889.2 | 830.5 | 696.3 |
+| dense + ReLU | 755.0 | 717.2 | 696.3 | 755.0 | 717.2 | 692.1 |
+| encoder | 520.1 | 425.7 | 425.7 | 570.4 | 425.7 | 419.4 |
+
+* `:products` gives what `:tie_gradients` gives alone on dense + GELU (830.5 MB), at 82 ms against 92 ms. `:reductions` gives what `:tie_value` gives alone there (889.2 MB).
+* The two together do not reach what the two ties of the planner reach together on dense + GELU. The difference is 134 MB, one activation. Leaving element-wise readers alone was tried as the cause and is not it.
+* On the encoder, `:tie_value` from the planner with `:products` from EXLA gives 329.3 MB, under the 419.4 MB of the search and under every plan measured before.
+* On the plain gradient it changes little: 2030.0 to 2017.5 MB, 1224.7 to 1212.2 MB, and nothing on the encoder.
+* On the host it is of no use. The dense models do not change, `:reductions` takes the plain encoder from 641.1 to 725.5 MB and from 154 to 220 ms, and `:all_products` takes the untied plan of the encoder from 140.7 to 187.1 MB.
+
+The options `:tie_value` and `:tie_gradients` are still in `Nx.Defn.Recompute`. `mc_release_early.exs` and `mc_run63.sh` give these figures.
+
+## Two programs in place of one
+
+`mc_split.exs` computes the gradient of the dense models as PyTorch does: a forward program that returns the loss and the result of each `dot`, and a backward program that takes those. It keeps what the default cut keeps, and the order between the two is fixed by running one after the other.
+
+| | plain | default cut | two programs |
+| --- | --- | --- | --- |
+| CUDA dense + GELU | 2030.0 MB, 73 ms | 1359.0 MB, 77 ms | 1593.8 MB, 76 ms |
+| CUDA dense + ReLU | 1224.7 MB, 74 ms | 1224.7 MB, 74 ms | 1459.6 MB, 74 ms |
+| host dense + GELU | 432.0 MB, 119 ms | 213.9 MB, 113 ms | 415.2 MB, 126 ms |
+| host dense + ReLU | 281.0 MB, 105 ms | 180.4 MB, 101 ms | 297.8 MB, 113 ms |
+
+Two programs take more than one in the four cases. What is kept is an argument of the backward program and is held for the whole of it (1073.7 MB on CUDA), where one program releases each kept result once the gradient is past its layer. It was not built for the encoder.
+
 ## Reproducing
 
 [`bench/recompute/`](https://github.com/blasphemetheus/nx/tree/exp/min-cut-recompute/bench/recompute) has the benchmark scripts, the JAX programs behind the two reports, a script that lists the schedule of an XLA dump with the memory live at each instruction, and a README with the figure each one gives.
@@ -75,14 +108,14 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 * Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures two candidates, both with per-reader copies. On the CUDA encoder it ends at 419.4 MB. Of the 60 candidates of the price start one takes 397.7 MB: shared copies with the value tied, at the second lowest estimate. The search does not reach it, because that start measures third of the three and because the candidate is not one of the two measured. The next best of that start takes 432.2 MB.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
-* A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, so the tests of higher-order gradients pass every variable through the outer gradient.
-* The `io_call` test was not run on CUDA: the `libexla.so` of this worktree was built without the CUDA callback, and the `io_call` tests of `api_test.exs` fail there the same way.
+* A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient.
+* Why `:products` and `:reductions` of EXLA do not add up on dense + GELU, and whether `:tie_value` can leave Nx as `:tie_gradients` can.
 * Three models is a small sample, and none has separate weights per layer.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * The entry point is a separate function. Where it should live (an option of `grad`, a compiler option, inside a checkpoint region) is open, and so is whether the ties belong in Nx once XLA's order is fixed.
 
 ## Tests
 
-42 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, and for a gradient of the gradient in both directions. 8 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call` and a second derivative.
+42 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, and for a gradient of the gradient in both directions. 8 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call` and a second derivative. 5 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
