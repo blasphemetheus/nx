@@ -70,7 +70,10 @@ end
     budget = if mb = System.get_env("BUDGET_MB"), do: [memory_budget: String.to_integer(mb) * 1_000_000], else: []
     # STARTS=one searches from the default cut alone.
     starts = if System.get_env("STARTS") == "one", do: [starts: [[]]], else: []
-    Nx.Defn.Recompute.search(value, gradients, [measure: &memory.(recomputed.(&1)), max_measured: max_measured] ++ price ++ timed ++ budget ++ starts)
+    # TIES=marks makes the candidates mark what to compute early in place of tying it.
+    marks = [[tie_value: :mark, tie_gradients: :mark], [tie_value: :mark], []]
+    ties = if System.get_env("TIES") == "marks", do: [ties: marks], else: []
+    Nx.Defn.Recompute.search(value, gradients, [measure: &memory.(recomputed.(&1)), max_measured: max_measured] ++ price ++ timed ++ budget ++ starts ++ ties)
   end)
 
 for {{options, estimate, real, ms}, index} <- Enum.with_index(found.measured, 1) do

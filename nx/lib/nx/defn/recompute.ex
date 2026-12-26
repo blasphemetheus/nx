@@ -49,6 +49,10 @@ defmodule Nx.Defn.Recompute do
   # The cuts search/3 starts from when the caller names none.
   @starts [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]]
 
+  # The ways of tying a candidate, the one expected to take the least first.
+  # `:ties` replaces them, such as with marks for a compiler that acts on them.
+  @ties [[tie_value: true, tie_gradients: true], [tie_value: true], []]
+
   @doc """
   Computes the value and the gradient of `fun` as `Nx.Defn.value_and_grad/2`
   does, and keeps only the results the minimum cut selects. The gradient
@@ -222,6 +226,7 @@ defmodule Nx.Defn.Recompute do
   # before it, and the last of them whatever it is under. A budget equal
   # to one of them stops there.
   defp levels(value, gradients, opts) do
+    {ties, opts} = Keyword.pop(opts, :ties, @ties)
     [first | rest] = cut(value, gradients, opts ++ [memory_budget: 0]).budget_stops
     lowest = List.last([first | rest])
 
@@ -235,7 +240,7 @@ defmodule Nx.Defn.Recompute do
 
     for stop <- stops do
       for copies <- [:auto, :shared],
-          ties <- [[tie_value: true, tie_gradients: true], [tie_value: true], []],
+          ties <- ties,
           do: {opts ++ [memory_budget: stop, copies: copies] ++ ties, stop}
     end
   end

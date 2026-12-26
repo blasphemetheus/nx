@@ -106,7 +106,20 @@ The plan the search finds, with each way of ordering it, in MB:
 * Without the barriers of the third point, tying the gradients no longer costs time on CUDA (85 ms tied and untied on dense + GELU, where it was 94 ms) and no longer doubles the memory of the dense models on the host (255.9 MB before).
 * On the plain gradient `release_early: [:products]` changed little when measured before the views were added: 2030.0 to 2017.5 MB, 1224.7 to 1212.2 MB, and nothing on the encoder.
 
-`mc_ties.exs` and `mc_run65.sh` give the table, `mc_release_early.exs` and `mc_run63.sh` the plain gradient.
+The table ties one plan in each way. `search/3` takes the ways of tying its candidates as `:ties`, and with marks in place of ties (`TIES=marks` with `mc_run61.sh`) it picks its own plan:
+
+| | search with ties | search with marks |
+| --- | --- | --- |
+| CUDA dense + GELU | 696.3 MB | 696.3 MB |
+| CUDA dense + ReLU | 692.1 MB | 692.1 MB |
+| CUDA encoder | 306.2 MB, 64 ms | 297.8 MB, 67 ms |
+| host dense + GELU | 121.6 MB | 121.6 MB |
+| host dense + ReLU | 92.3 MB | 92.3 MB |
+| host encoder | 134.4 MB | 123.9 MB |
+
+The search with marks takes longer on the encoders, 42 s against 28 s on CUDA and 12.6 s against 3.4 s on the host, because the pass in EXLA is slow on a large expression: for each operation it asks whether it is computed from a parameter by walking everything under it.
+
+`mc_ties.exs` and `mc_run65.sh` give the first table, `mc_release_early.exs` and `mc_run63.sh` the plain gradient.
 
 ## Two programs in place of one
 
@@ -131,8 +144,9 @@ Two programs take more than one in the four cases. What is kept is an argument o
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient.
-* The search does not try the marks. It still picks between the planner's ties, which stay in Nx until it does.
-* Where the 1.4% on the CUDA encoder comes from is not known. The planner puts the first operation of the gradient behind the value, and EXLA puts what reads the start of the other work behind it.
+* The search ties by default and marks only when given `:ties`. The planner's ties are still in Nx.
+* On one plan of the CUDA encoder the marks take 1.4% more than the ties, and the cause is not known. The planner puts the first operation of the gradient behind the value, and EXLA puts what reads the start of the other work behind it.
+* The pass in EXLA walks the expression again for each operation it considers, which shows in the search time on the encoders.
 * The order of the rewrite is only right when something then ties, so a compiler that reorders a program and ignores the marks loses memory to them. Whether the planner should ask the compiler (`Nx.Defn.Compiler.current/0` gives it while a function is traced) is open.
 * Acting on marks by default costs every EXLA compilation one walk of its expression. The cost was not measured.
 * Three models is a small sample, and none has separate weights per layer.
