@@ -180,23 +180,35 @@ defmodule EXLA.Defn.ReleaseEarly do
 
   # A result marked as one to compute early that is not a product is held
   # to the same rule.
+  defp output_ties([], _nodes, _readers), do: []
+
   defp output_ties(values, nodes, readers) do
+    fixed = Enum.reduce(nodes, %{}, fn {_id, node}, fixed -> fixed(node, fixed) end)
+    sorted = Enum.sort_by(nodes, &elem(&1, 0))
+
     for value <- values,
         needed = collect(value, %{}),
-        {id, %T{data: %Expr{op: op}} = start} <- Enum.sort_by(nodes, &elem(&1, 0)),
+        {id, %T{data: %Expr{op: op}} = start} <- sorted,
         not is_map_key(needed, id),
         op not in @inputs,
-        not fixed?(start),
-        Enum.all?(operands(start), &(is_map_key(needed, &1.data.id) or fixed?(&1))),
+        not fixed[id],
+        Enum.all?(operands(start), &(is_map_key(needed, &1.data.id) or fixed[&1.data.id])),
         # A barrier is a tuple, and it is its elements that are read.
         start <- if(match?({:tuple, _}, start.type), do: Map.get(readers, id, []), else: [start]),
         reader <- Enum.sort_by(Map.get(readers, start.data.id, []), & &1.data.id),
         do: {reader, start.data.id, [value]}
   end
 
-  # Computed from no parameter.
-  defp fixed?(node),
-    do: not Enum.any?(collect(node, %{}), fn {_id, node} -> node.data.op == :parameter end)
+  # Whether each node under `node` is computed from no parameter, by id.
+  defp fixed(%T{data: %Expr{id: id}}, fixed) when is_map_key(fixed, id), do: fixed
+
+  defp fixed(%T{data: %Expr{id: id, op: :parameter}}, fixed), do: Map.put(fixed, id, false)
+
+  defp fixed(%T{data: %Expr{id: id}} = node, fixed) do
+    operands = operands(node)
+    fixed = Enum.reduce(operands, fixed, &fixed/2)
+    Map.put(fixed, id, Enum.all?(operands, &fixed[&1.data.id]))
+  end
 
   # What a view or a merged operation is computed from. An element of a
   # barrier is the one tensor that went in at its position, and not the
