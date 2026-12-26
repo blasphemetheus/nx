@@ -525,6 +525,49 @@ defmodule Nx.Defn.RecomputeTest do
       Nx.Testing.assert_all_close(new_grad2, grad2)
     end
 
+    test "is what the gradients of a function compiled with :recompute go through",
+         %{x: x, w1: w1, w2: w2} do
+      step = fn w1, w2 ->
+        {loss, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+        # A gradient with a transform, and one inside another.
+        aux = Nx.Defn.grad(w2, fn w2 -> Nx.sum(Nx.Defn.grad(w1, &gelu_layers(x, {&1, w2}))) end)
+
+        {_, with_transform} =
+          Nx.Defn.value_and_grad(w1, &{gelu_layers(x, {&1, w2}), w2}, &elem(&1, 0))
+
+        {loss, grad1, grad2, aux, with_transform}
+      end
+
+      barriers = fn options ->
+        Nx.Defn.jit(step, [compiler: Nx.Defn.Debug] ++ options).(w1, w2)
+        |> inspect(limit: :infinity)
+        |> String.split("barrier")
+        |> length()
+      end
+
+      assert barriers.([]) == 1
+      assert barriers.(recompute: false) == 1
+      assert barriers.(recompute: true) > 1
+      assert barriers.(recompute: [memory_budget: 0]) > barriers.(recompute: true)
+
+      plain = Nx.Defn.jit(step).(w1, w2)
+
+      for recompute <- [true, [memory_budget: 0], [recompute_price: 0, copies: :per_reader]] do
+        planned = Nx.Defn.jit(step, recompute: recompute).(w1, w2)
+
+        for {new, old} <- Enum.zip(Tuple.to_list(planned), Tuple.to_list(plain)) do
+          Nx.Testing.assert_all_close(new, old)
+        end
+      end
+
+      # A search lists its candidates from the last gradient traced, here
+      # the one whose function returns a tuple.
+      Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: :trace).(w1, w2)
+      assert [{{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} | _] = traced = Recompute.traced()
+      assert length(traced) == 4
+      assert Recompute.traced() == []
+    end
+
     test "matches when everything the gradient reads is computed again" do
       t = Nx.tensor([0.1, 0.2, 0.3])
       fun = fn {a, b} -> Nx.sum(Nx.cos(Nx.cos(Nx.add(a, b)))) end

@@ -24,6 +24,9 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
   * `mc_release_early.exs MODEL LAYERS WIDTH BATCH` - the kinds of
     `release_early:` of EXLA on the plain gradient and on the plan of the
     search
+  * `mc_step.exs MODEL LAYERS WIDTH BATCH` - a step of gradient descent
+    written with `Nx.Defn.value_and_grad/2`, compiled with the `:recompute`
+    option, and `EXLA.Defn.Recompute.search/3` on it
   * `mc_split.exs MODEL LAYERS WIDTH BATCH` - the gradient of a dense model
     as a forward and a backward program
   * `mc_run61.sh OUTDIR` - the search without a budget on the six cases;

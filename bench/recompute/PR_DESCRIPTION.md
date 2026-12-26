@@ -102,6 +102,36 @@ The planner used to order the gradient itself, with barriers. How that was moved
 
 `mc_ties.exs` and `mc_run65.sh` give the table, `mc_release_early.exs` and `mc_run63.sh` the plain gradient.
 
+## As a compiler option
+
+`Nx.Defn.Recompute.value_and_grad/3` has to be called in place of `Nx.Defn.value_and_grad/2`, which code that takes gradients for its caller does not do. So the plan is also a compiler option: with `recompute: true`, or `recompute: options`, every gradient of the function being compiled goes through the planner.
+
+    step = fn params, batch ->
+      {loss, grads} = Nx.Defn.value_and_grad(params, &loss(&1, batch))
+      {loss, update(params, grads)}
+    end
+
+    EXLA.jit(step, recompute: true)
+
+    found = EXLA.Defn.Recompute.search(step, [params, batch])
+    EXLA.jit(step, recompute: found.options)
+
+* `Nx.Defn.Compiler` keeps the options of the compilation next to the compiler while a function is traced, and `Nx.Defn.Grad` reads `:recompute` from them. It works with any compiler, gradients inside gradients and gradients with a transform included. EXLA only adds the option to the keys of its caches.
+* `EXLA.Defn.Recompute.search/3` traces the function once to list the candidates, compiles each to measure it, and keeps what it found for the next call with the same function, shapes and options. This is where the search of `Nx.Defn.Recompute` gets its `:measure` function: the loop and the candidates stay in Nx.
+
+A step of gradient descent written with `Nx.Defn.value_and_grad/2` (`mc_step.exs`):
+
+| | plain | `recompute: true` | `search/3` | search takes |
+| --- | --- | --- | --- | --- |
+| CUDA dense + GELU | 2030.0 MB, 64 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms | 9.0 s |
+| CUDA encoder | 1330.6 MB, 44 ms | 915.4 MB, 46 ms | 297.8 MB, 55 ms | 27.3 s |
+| host dense + GELU | 432.0 MB, 119 ms | 213.9 MB, 113 ms | 121.6 MB, 109 ms | 0.7 s |
+| host encoder | 641.1 MB, 148 ms | 373.0 MB, 163 ms | 123.9 MB, 148 ms | 2.6 s |
+
+The memory is what the separate function gives. A second search of the same step returns at once.
+
+Not done for it: the candidates are listed for one gradient of the function, the last one traced, and the options found are applied to all of them. The search passes its traced gradients through the process dictionary. `EXLA.jit(step, recompute: :search)` would need the arguments before it compiles, which `jit` has only when the function is called.
+
 ## Two programs in place of one
 
 `mc_split.exs` computes the gradient of the dense models as PyTorch does: a forward program that returns the loss and the result of each `dot`, and a backward program that takes those. It keeps what the default cut keeps, and the order between the two is fixed by running one after the other.
@@ -125,14 +155,13 @@ Two programs take more than one in the four cases. What is kept is an argument o
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient. A fix for main is proposed separately.
-* The search is given its `:measure` function by the caller. With EXLA that is six lines, and nothing keeps what a search found for the next compilation of the same function.
 * No case here runs out of memory without the planner and fits with it, which is the use it is for.
 * Three models is a small sample, and none has separate weights per layer.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
-* The entry point is a separate function. Where it should live (an option of `grad`, a compiler option, inside a checkpoint region) is open.
+* There are two entry points, a separate function and a compiler option. Which to keep is open.
 
 ## Tests
 
-43 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 10 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, and the answer EXLA gives the planner. 6 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients.
+44 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 6 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

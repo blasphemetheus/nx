@@ -4,7 +4,15 @@ defmodule Nx.Defn.Grad do
   alias Nx.Defn.{Composite, Expr, Tree}
   alias Nx.Tensor, as: T
 
-  def transform(to_grad, fun, transform), do: transform(to_grad, fun, transform, & &1)
+  # With the `:recompute` option of the compilation, the gradient keeps only
+  # the results `Nx.Defn.Recompute` selects.
+  def transform(to_grad, fun, transform) do
+    case Nx.Defn.Compiler.options()[:recompute] do
+      off when off in [nil, false] -> transform(to_grad, fun, transform, & &1)
+      true -> Nx.Defn.Recompute.transform(to_grad, fun, transform, [])
+      opts -> Nx.Defn.Recompute.transform(to_grad, fun, transform, opts)
+    end
+  end
 
   # `seed` receives the gradient of the result with respect to itself, the
   # expression the backward pass starts from, and returns it, possibly marked.

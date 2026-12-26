@@ -274,6 +274,10 @@ defmodule EXLA.Defn do
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
     {release_early, options} = Keyword.pop(options, :release_early, [:marks])
 
+    # `Nx.Defn.Grad` reads `:recompute` while the function is traced. Here
+    # it only tells one traced expression from another.
+    {recompute, options} = Keyword.pop(options, :recompute, false)
+
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
     client = EXLA.Client.fetch!(client_name)
     mesh = options[:mesh]
@@ -314,6 +318,7 @@ defmodule EXLA.Defn do
       args: args_key,
       lazy_transfers: lazy_transfers,
       release_early: release_early,
+      recompute: recompute,
       hooks: Map.keys(hooks),
       options: options
     }
@@ -337,7 +342,7 @@ defmodule EXLA.Defn do
 
       {eval_time, {expr, {ref, outputs, {used_inputs, defined_io_calls}}}} =
         :timer.tc(fn ->
-          expr_cache_fun.({key, args_key, lazy_transfers, release_early}, fn ->
+          expr_cache_fun.({key, args_key, lazy_transfers, release_early, recompute}, fn ->
             expr = trace.()
 
             inputs_and_io_calls =

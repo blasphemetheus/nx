@@ -150,7 +150,16 @@ defmodule Nx.Defn.Compiler do
     compiler = current()
 
     compiler != nil and function_exported?(compiler, :__early__, 1) and
-      compiler.__early__(Process.get({Nx.Defn.Compiler, :options}, []))
+      compiler.__early__(options())
+  end
+
+  @doc """
+  Returns the options the current compiler was given.
+
+  Returns an empty list if we are not inside `defn`.
+  """
+  def options() do
+    Process.get({Nx.Defn.Compiler, :options}, [])
   end
 
   @doc """

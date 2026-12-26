@@ -236,4 +236,54 @@ defmodule EXLA.Defn.RecomputeTest do
       assert_same_gradient(&layers/2, w, x, fits.options)
     end
   end
+
+  describe "the :recompute option" do
+    test "plans the gradients of a function that calls Nx.Defn.value_and_grad/2" do
+      w = random({4, 128, 128}, 7)
+      x = random({512, 128}, 8)
+      step = fn w, x -> Nx.Defn.value_and_grad(w, &layers(&1, x)) end
+
+      bytes =
+        &EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], &1)).temp_size_in_bytes
+
+      assert bytes.(recompute: true) < bytes.([])
+      assert bytes.(recompute: [memory_budget: 0]) < bytes.(recompute: true)
+
+      {value, grad} = EXLA.jit(step).(w, x)
+
+      for recompute <- [true, [memory_budget: 0], [recompute_price: 0]] do
+        {new_value, new_grad} = EXLA.jit(step, recompute: recompute).(w, x)
+        assert_all_close(new_value, value, rtol: 1.0e-4)
+        assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
+      end
+    end
+
+    test "EXLA.Defn.Recompute.search/3 finds the options for it" do
+      w = random({4, 128, 128}, 7)
+      x = random({512, 128}, 8)
+      step = fn w, x -> Nx.Defn.value_and_grad(w, &layers(&1, x)) end
+
+      bytes =
+        &EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], &1)).temp_size_in_bytes
+
+      found = EXLA.Defn.Recompute.search(step, [w, x])
+      assert found.memory <= bytes.(recompute: true)
+      assert found.memory == bytes.(recompute: found.options)
+
+      # The same function and shapes are searched once.
+      assert EXLA.Defn.Recompute.search(step, [Nx.to_template(w), Nx.to_template(x)]) == found
+
+      fits = EXLA.Defn.Recompute.search(step, [w, x], memory_budget: div(bytes.([]) * 3, 4))
+      assert fits.memory <= div(bytes.([]) * 3, 4)
+
+      {value, grad} = EXLA.jit(step).(w, x)
+      {new_value, new_grad} = EXLA.jit(step, recompute: found.options).(w, x)
+      assert_all_close(new_value, value, rtol: 1.0e-4)
+      assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
+
+      assert_raise ArgumentError, ~r/takes no gradient/, fn ->
+        EXLA.Defn.Recompute.search(&Nx.add/2, [x, x])
+      end
+    end
+  end
 end

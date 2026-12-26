@@ -61,26 +61,47 @@ defmodule Nx.Defn.Recompute do
   See `plan/3` for the options.
   """
   def value_and_grad(var_or_vars, fun, opts \\ []) when is_function(fun, 1) do
-    Nx.Defn.jit_apply(
-      fn var_or_vars ->
-        # `:auto` marks when the compiler the function is traced for acts
-        # on marks.
-        mark? = fn key ->
-          case Keyword.get(opts, key, :auto) do
-            :auto -> Nx.Defn.Compiler.early?()
-            mark? -> mark?
-          end
-        end
-
-        opts = Keyword.put(opts, :mark_gradients, mark?.(:mark_gradients))
-        {value, gradients} = trace(var_or_vars, fun)
-        gradients = recompute(value, gradients, opts)
-        {if(mark?.(:mark_value), do: early(value), else: value), gradients}
-      end,
-      [var_or_vars],
+    Nx.Defn.jit_apply(&transform(&1, fun, fn value -> value end, opts), [var_or_vars],
       on_conflict: :reuse
     )
   end
+
+  @doc false
+  # What `Nx.Defn.Grad.transform/3` does, with the plan. It is what every
+  # gradient of a function compiled with the `:recompute` option goes
+  # through. With `:trace` in place of options, the gradient is left as it
+  # is and kept for `traced/0`, for a search to list its candidates from.
+  def transform(to_grad, fun, transform, :trace) do
+    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+    traced = Nx.Defn.Grad.transform(to_grad, fun, transform, seed)
+    Process.put(__MODULE__, [traced | Process.get(__MODULE__, [])])
+    traced
+  end
+
+  def transform(to_grad, fun, transform, opts) do
+    # `:auto` marks when the compiler the function is traced for acts on
+    # marks.
+    mark? = fn key ->
+      case Keyword.get(opts, key, :auto) do
+        :auto -> Nx.Defn.Compiler.early?()
+        mark? -> mark?
+      end
+    end
+
+    opts = Keyword.put(opts, :mark_gradients, mark?.(:mark_gradients))
+    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+    {value, gradients} = Nx.Defn.Grad.transform(to_grad, fun, transform, seed)
+    gradients = recompute(value, gradients, opts)
+
+    # With a transform the value may be a container, which has no one
+    # result to mark.
+    {if(mark?.(:mark_value) and is_struct(value, T), do: early(value), else: value), gradients}
+  end
+
+  @doc false
+  # The gradients a function compiled with `recompute: :trace` went
+  # through in this process, the last first, as `{value, gradients}`.
+  def traced(), do: Process.delete(__MODULE__) || []
 
   @doc """
   Returns the value and the gradient of `fun` as expressions with the seed
