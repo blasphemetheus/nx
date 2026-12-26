@@ -60,7 +60,8 @@ defmodule Nx.Defn.Recompute do
     Nx.Defn.jit_apply(
       fn var_or_vars ->
         {value, gradients} = trace(var_or_vars, fun)
-        {value, recompute(value, gradients, opts)}
+        gradients = recompute(value, gradients, opts)
+        {if(opts[:tie_value] == :mark, do: early(value), else: value), gradients}
       end,
       [var_or_vars],
       on_conflict: :reuse
@@ -391,7 +392,7 @@ defmodule Nx.Defn.Recompute do
       |> Enum.min_by(fn
         {options, _estimate, memory, nil} ->
           tied = if options[:tie_gradients], do: 1, else: 0
-          {plan(value, gradients, options).again_work, tied, memory}
+          {plan(value, gradients, options).again_work, memory, tied}
 
         {_options, _estimate, memory, time} ->
           {time, memory}
@@ -861,6 +862,10 @@ defmodule Nx.Defn.Recompute do
        do: {%{node | data: Map.fetch!(rewritten, id)}, acc}
 
   defp rewrite(%T{data: %Expr{id: id}} = node, plan, acc) do
+    # With `tie_gradients: :mark` the planner makes nothing wait. It says
+    # which results release what they read, and the compiler orders them.
+    mark? = plan.tie_gradients == :mark and releases?(node, plan)
+
     {in_tangent, others} =
       node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
 
@@ -892,7 +897,7 @@ defmodule Nx.Defn.Recompute do
           # they share with later readers are made for them. With nothing
           # to wait for there is no barrier: one would put the operand in
           # memory by itself. `:order` leaves the barrier to the compiler.
-          if new_others == [] or plan.tie_gradients == :order,
+          if new_others == [] or plan.tie_gradients in [:order, :mark],
             do: {new_operand, acc},
             else: {(new_others ++ [new_operand]) |> barrier() |> List.last(), acc}
         end)
@@ -948,10 +953,12 @@ defmodule Nx.Defn.Recompute do
     # only the seed, are read through a barrier with the value of the
     # function. The value is then computed before the gradient goes on.
     node =
-      if plan.tie_value and in_tangent != [] and Enum.all?(in_tangent, &constant?/1) and
+      if plan.tie_value == true and in_tangent != [] and Enum.all?(in_tangent, &constant?/1) and
            not constant?(node),
          do: [plan.value, node] |> barrier() |> List.last(),
          else: node
+
+    node = if mark?, do: early(node), else: node
 
     {node, {Map.put(rewritten, id, node.data), copies}}
   end
@@ -1076,6 +1083,11 @@ defmodule Nx.Defn.Recompute do
 
   # Constants and tuples are left out of the barrier. A value that goes
   # through it has to be in memory, which a constant otherwise never is.
+  # Marks a result as one to compute as early as its operands allow. A
+  # compiler that chooses the order of a program can act on it, and the
+  # others compute the result as they would without the mark.
+  defp early(tensor), do: Expr.metadata(tensor, %{early: true, inspect: :early})
+
   defp barrier(tensors) do
     through? = fn %T{type: type} = tensor ->
       not constant?(tensor) and not match?({:tuple, _}, type)

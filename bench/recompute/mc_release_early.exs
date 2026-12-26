@@ -53,9 +53,8 @@ releases = [
   {"none", false},
   {"products", [:products]},
   {"reductions", [:reductions]},
-  {"both", [:products, :reductions]},
-  {"all products", [:all_products]},
-  {"all products and reductions", [:all_products, :reductions]}
+  {"outputs", [:outputs]},
+  {"products and outputs", [:products, :outputs]}
 ]
 
 report = fn name, gradient ->

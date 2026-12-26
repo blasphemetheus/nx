@@ -165,6 +165,22 @@ defmodule EXLA.Defn.RecomputeTest do
 
       assert cut < 0.8 * plain
     end
+
+    test "orders the results the planner marks, unless told not to" do
+      w = random({4, 8, 8}, 1)
+      x = random({64, 8}, 2)
+      options = [memory_budget: 0, tie_value: :mark, tie_gradients: :mark]
+      gradient = fn w, x -> Recompute.value_and_grad(w, &layers(&1, x), options) end
+
+      barriers = fn options ->
+        EXLA.to_mlir_module(gradient, [w, x], options).mlir_module
+        |> String.split("optimization_barrier")
+        |> length()
+      end
+
+      assert barriers.([]) > barriers.(release_early: false)
+      assert_same_gradient(&layers/2, w, x, options)
+    end
   end
 
   describe "search/3" do

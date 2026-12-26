@@ -39,7 +39,7 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
     tensor
   end
 
-  @kinds [true, [:products], [:reductions], [:all_products], [:all_products, :reductions]]
+  @kinds [true, [:products], [:reductions], [:outputs], [:products, :reductions, :outputs]]
 
   describe "apply/2" do
     test "makes the other readers of what a small product reads wait for it" do
@@ -62,6 +62,38 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
 
       assert ReleaseEarly.count(expr) == 0
       assert ReleaseEarly.count(ReleaseEarly.apply(expr, [:reductions])) > 0
+    end
+
+    test "makes an operation that reads the same view as a small product wait for it" do
+      a = random({4, 16, 8}, 1)
+      b = random({64, 4}, 2)
+
+      # The product and the sine both read the reshaped tensor.
+      fun = fn a, b ->
+        flat = Nx.reshape(Nx.tanh(a), {64, 8})
+        {Nx.dot(Nx.transpose(flat), b), Nx.dot(Nx.sin(flat), Nx.transpose(flat))}
+      end
+
+      expr = Nx.Defn.debug_expr(fun).(a, b)
+      assert ReleaseEarly.count(ReleaseEarly.apply(expr, [:products])) > 0
+
+      {tied_small, tied_other} = EXLA.jit(fun, release_early: [:products]).(a, b)
+      {small, other} = EXLA.jit(fun).(a, b)
+      assert_all_close(tied_small, small)
+      assert_all_close(tied_other, other)
+    end
+
+    test "makes what a small output does not need wait for that output" do
+      w = random({3, 8, 8}, 1)
+      x = random({64, 8}, 2)
+      gradient = fn w, x -> Nx.Defn.value_and_grad(w, &layers(&1, x)) end
+      expr = Nx.Defn.debug_expr(gradient).(w, x)
+
+      assert ReleaseEarly.count(ReleaseEarly.apply(expr, [:outputs])) > 0
+
+      # A program with one output has nothing to hold back.
+      value = Nx.Defn.debug_expr(&layers/2).(w, x)
+      assert ReleaseEarly.apply(value, [:outputs]) == value
     end
 
     test "returns the expression as it is when nothing is smaller than what it reads" do

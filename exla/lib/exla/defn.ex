@@ -272,7 +272,7 @@ defmodule EXLA.Defn do
 
     {debug?, options} = Keyword.pop(options, :debug, false)
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
-    {release_early, options} = Keyword.pop(options, :release_early, false)
+    {release_early, options} = Keyword.pop(options, :release_early, [:marks])
 
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
     client = EXLA.Client.fetch!(client_name)
@@ -330,7 +330,7 @@ defmodule EXLA.Defn do
       trace = fn ->
         case release_early do
           false -> fun.(vars)
-          true -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), [:products, :reductions])
+          true -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), [:products, :outputs])
           kinds when is_list(kinds) -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), kinds)
         end
       end

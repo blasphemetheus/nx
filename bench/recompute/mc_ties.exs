@@ -62,9 +62,16 @@ rows = [
   {"planner gradients and value", [tie_gradients: true, tie_value: true], false},
   {"exla products", [], [:products]},
   {"planner order, exla products", [tie_gradients: :order], [:products]},
-  {"planner order, exla products and reductions", [tie_gradients: :order], [:products, :reductions]},
   {"planner order and value, exla products", [tie_gradients: :order, tie_value: true], [:products]},
-  {"planner order", [tie_gradients: :order], false}
+  {"planner order", [tie_gradients: :order], false},
+  {"planner order, exla outputs", [tie_gradients: :order], [:outputs]},
+  {"planner order, exla products and outputs", [tie_gradients: :order], [:products, :outputs]},
+  {"exla products and outputs", [], [:products, :outputs]},
+  {"planner marks gradients, exla not acting", [tie_gradients: :mark], false},
+  {"planner marks gradients", [tie_gradients: :mark], [:marks]},
+  {"planner marks value", [tie_value: :mark], [:marks]},
+  {"planner marks gradients and value", [tie_gradients: :mark, tie_value: :mark], [:marks]},
+  {"planner marks gradients, ties value", [tie_gradients: :mark, tie_value: true], [:marks]}
 ]
 
 for {name, options, release} <- rows do

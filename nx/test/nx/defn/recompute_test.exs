@@ -407,17 +407,23 @@ defmodule Nx.Defn.RecomputeTest do
       refute_received {:timed, _options}
     end
 
-    test "search/3 without a time keeps the gradients untied when both fit",
+    test "search/3 without a time keeps the gradients untied only when that takes no more",
          %{value: value, grads: grads} do
       measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
 
       found = Recompute.search(value, grads, measure: measure, memory_budget: 60, max_measured: 2)
-      assert found.memory == 50
+      assert found.memory == 40
       assert found.time == nil
-      refute found.options[:tie_gradients]
+      assert found.options[:tie_gradients]
 
-      # Without a budget the least memory is kept.
-      assert Recompute.search(value, grads, measure: measure).memory == 40
+      found =
+        Recompute.search(value, grads,
+          measure: fn _ -> 50 end,
+          memory_budget: 60,
+          max_measured: 2
+        )
+
+      refute found.options[:tie_gradients]
     end
 
     test "search/3 with a budget measures from the plan that computes the least again",
@@ -595,6 +601,35 @@ defmodule Nx.Defn.RecomputeTest do
         Nx.Testing.assert_all_close(new_grad1, grad1)
         Nx.Testing.assert_all_close(new_grad2, grad2)
         assert barriers.(base ++ ties) > barriers.(base)
+      end
+    end
+
+    test "marks the value and the gradients of the weights in place of tying them",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      count = fn opts, word ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+
+        Nx.Defn.debug_expr(fun).({w1, w2})
+        |> inspect(limit: :infinity)
+        |> String.split(word)
+        |> length()
+      end
+
+      for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]] do
+        marks = base ++ [tie_value: :mark, tie_gradients: :mark]
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), marks)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+
+        # The value and the gradient of each of the two weights.
+        assert count.(marks, ":early") == count.(base, ":early") + 3
+        assert count.(marks, "barrier") == count.(base, "barrier")
       end
     end
 
