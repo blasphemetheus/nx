@@ -633,6 +633,32 @@ defmodule Nx.Defn.RecomputeTest do
       end
     end
 
+    test "marks with :auto only for a compiler that acts on marks", %{x: x, w1: w1, w2: w2} do
+      defmodule ActsOnMarks do
+        def __early__(opts), do: Keyword.get(opts, :act, true)
+
+        def __jit__(key, vars, fun, args_list, opts),
+          do: Nx.Defn.Debug.__jit__(key, vars, fun, args_list, Keyword.delete(opts, :act))
+      end
+
+      marks = fn opts ->
+        fun =
+          &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end,
+            tie_value: :auto,
+            tie_gradients: :auto
+          )
+
+        Nx.Defn.jit(fun, opts).({w1, w2})
+        |> inspect(limit: :infinity)
+        |> String.split(":early")
+        |> length()
+      end
+
+      assert marks.(compiler: Nx.Defn.Debug) == 1
+      assert marks.(compiler: ActsOnMarks) == 4
+      assert marks.(compiler: ActsOnMarks, act: false) == 1
+    end
+
     test "a memory budget makes copies: :auto the default", %{x: x, w1: w1, w2: w2} do
       erfs = fn opts ->
         fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)

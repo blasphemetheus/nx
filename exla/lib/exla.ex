@@ -570,4 +570,10 @@ defmodule EXLA do
 
   @impl true
   defdelegate __shard_jit__(key, mesh, list_of_vars, fun, args_list, opts), to: EXLA.Defn
+
+  @impl true
+  def __early__(opts) do
+    kinds = Keyword.get(opts, :release_early, [:marks])
+    is_list(kinds) and :marks in kinds
+  end
 end

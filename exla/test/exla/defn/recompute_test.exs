@@ -181,6 +181,27 @@ defmodule EXLA.Defn.RecomputeTest do
       assert barriers.([]) > barriers.(release_early: false)
       assert_same_gradient(&layers/2, w, x, options)
     end
+
+    test "tells the planner whether it acts on marks" do
+      w = random({4, 8, 8}, 1)
+      x = random({64, 8}, 2)
+
+      barriers = fn planner, compiler ->
+        gradient = fn w, x ->
+          Recompute.value_and_grad(w, &layers(&1, x), [memory_budget: 0] ++ planner)
+        end
+
+        EXLA.to_mlir_module(gradient, [w, x], compiler).mlir_module
+        |> String.split("optimization_barrier")
+        |> length()
+      end
+
+      auto = [tie_value: :auto, tie_gradients: :auto]
+      marks = [tie_value: :mark, tie_gradients: :mark]
+
+      assert barriers.(auto, []) == barriers.(marks, [])
+      assert barriers.(auto, release_early: false) == barriers.([], release_early: false)
+    end
   end
 
   describe "search/3" do

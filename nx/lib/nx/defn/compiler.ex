@@ -96,8 +96,22 @@ defmodule Nx.Defn.Compiler do
             ) :: [Nx.Container.t()]
             when vars: [Nx.Container.t()]
 
+  @doc """
+  Receives a keyword list of compiler options and returns whether the
+  compiler computes a result marked as early before the other operations
+  that read what it reads.
+
+  A result is marked by wrapping it with `Nx.Defn.Expr.metadata/2` and
+  `early: true`. A compiler that runs a program in an order of its own
+  may leave a small result for last and keep what it reads in memory
+  until then. Code that builds expressions asks `early?/0` to know if a
+  mark is acted on. A compiler without this callback does not act on them.
+  """
+  @callback __early__(keyword) :: boolean
+
   @optional_callbacks [
-    __shard_jit__: 6
+    __shard_jit__: 6,
+    __early__: 1
   ]
 
   # Modules allowed in defn
@@ -124,6 +138,19 @@ defmodule Nx.Defn.Compiler do
   """
   def current() do
     Process.get(Nx.Defn.Compiler)
+  end
+
+  @doc """
+  Returns whether the current compiler acts on results marked as early.
+
+  See the `c:__early__/1` callback. Returns false if we are not inside
+  `defn`.
+  """
+  def early?() do
+    compiler = current()
+
+    compiler != nil and function_exported?(compiler, :__early__, 1) and
+      compiler.__early__(Process.get({Nx.Defn.Compiler, :options}, []))
   end
 
   @doc """
@@ -178,12 +205,13 @@ defmodule Nx.Defn.Compiler do
 
   defp prepare_options(fun, opts) do
     {compiler, opts} = Keyword.pop(opts, :compiler, Nx.Defn.Evaluator)
-    {compiler, &runtime_fun(&1, fun, compiler), opts}
+    {compiler, &runtime_fun(&1, fun, compiler, opts), opts}
   end
 
-  defp runtime_fun(args, fun, compiler) do
+  defp runtime_fun(args, fun, compiler, opts) do
     previous_backend = Process.put(Nx.Shared.backend_pdict_key(), {Nx.Defn.Expr, []})
     previous = Process.put(Nx.Defn.Compiler, compiler)
+    previous_options = Process.put({Nx.Defn.Compiler, :options}, opts)
 
     try do
       fun
@@ -198,8 +226,10 @@ defmodule Nx.Defn.Compiler do
 
       if previous do
         Process.put(Nx.Defn.Compiler, compiler)
+        Process.put({Nx.Defn.Compiler, :options}, previous_options || [])
       else
         Process.delete(Nx.Defn.Compiler)
+        Process.delete({Nx.Defn.Compiler, :options})
       end
     end
   end

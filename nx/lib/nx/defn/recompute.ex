@@ -63,6 +63,16 @@ defmodule Nx.Defn.Recompute do
   def value_and_grad(var_or_vars, fun, opts \\ []) when is_function(fun, 1) do
     Nx.Defn.jit_apply(
       fn var_or_vars ->
+        # `:auto` marks when the compiler the function is traced for acts
+        # on marks, and does nothing when it does not.
+        mark = if Nx.Defn.Compiler.early?(), do: :mark, else: false
+
+        opts =
+          Enum.map(opts, fn
+            {key, :auto} when key in [:tie_value, :tie_gradients] -> {key, mark}
+            option -> option
+          end)
+
         {value, gradients} = trace(var_or_vars, fun)
         gradients = recompute(value, gradients, opts)
         {if(opts[:tie_value] == :mark, do: early(value), else: value), gradients}
@@ -180,6 +190,13 @@ defmodule Nx.Defn.Recompute do
       first, so that a copy they share with a later reader is made for
       them, and leaves it to the compiler to make the later reader wait,
       as `release_early: [:products]` of EXLA does. Defaults to `false`.
+
+  Both take `:mark`, which makes nothing wait and marks the value, or the
+  `dot`s, as results to compute early, for a compiler that acts on such
+  marks. With a compiler that orders a program itself and does not act on
+  them, marking the `dot`s takes more memory than leaving them. `:auto`
+  in `value_and_grad/3` is `:mark` when `Nx.Defn.Compiler.early?/0` says
+  the compiler acts on marks, and `false` otherwise.
 
   """
   def plan(value, gradients, opts \\ []) do

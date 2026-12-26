@@ -71,7 +71,9 @@ rows = [
   {"planner marks gradients", [tie_gradients: :mark], [:marks]},
   {"planner marks value", [tie_value: :mark], [:marks]},
   {"planner marks gradients and value", [tie_gradients: :mark, tie_value: :mark], [:marks]},
-  {"planner marks gradients, ties value", [tie_gradients: :mark, tie_value: true], [:marks]}
+  {"planner marks gradients, ties value", [tie_gradients: :mark, tie_value: true], [:marks]},
+  {"planner asks the compiler", [tie_gradients: :auto, tie_value: :auto], [:marks]},
+  {"planner asks the compiler, exla not acting", [tie_gradients: :auto, tie_value: :auto], false}
 ]
 
 for {name, options, release} <- rows do
