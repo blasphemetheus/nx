@@ -1,0 +1,805 @@
+defmodule Nx.Defn.RecomputeTest do
+  use ExUnit.Case, async: true
+
+  import Nx.Defn
+  alias Nx.Defn.Recompute
+
+  defp ops(nodes), do: nodes |> Enum.map(& &1.data.op) |> Enum.sort()
+
+  describe "min_cut/3" do
+    test "cuts the edges that limit the flow" do
+      edges = [
+        {:source, :a, 3},
+        {:source, :b, 2},
+        {:a, :b, 5},
+        {:a, :sink, 2},
+        {:b, :sink, 4}
+      ]
+
+      assert {5, reachable} = Recompute.min_cut(edges, :source, :sink)
+      assert Map.keys(reachable) == [:source]
+    end
+
+    test "never cuts an edge of infinite capacity" do
+      edges = [
+        {:source, :a, :infinity},
+        {:a, :b, 7},
+        {:a, :c, 1},
+        {:c, :b, :infinity},
+        {:b, :sink, :infinity}
+      ]
+
+      assert {8, reachable} = Recompute.min_cut(edges, :source, :sink)
+      assert reachable |> Map.keys() |> Enum.sort() == [:a, :source]
+    end
+
+    test "is zero when the sink cannot be reached" do
+      assert {0, _} = Recompute.min_cut([{:source, :a, 4}, {:b, :sink, 4}], :source, :sink)
+    end
+  end
+
+  defn two_cosines(a, b, c, d) do
+    value_and_grad({a, b, c, d}, fn {a, b, c, d} ->
+      Nx.sum(Nx.cos(Nx.cos(a + b + c + d)))
+    end)
+  end
+
+  defn two_cosines_of_dot(a, b) do
+    value_and_grad({a, b}, fn {a, b} -> Nx.sum(Nx.cos(Nx.cos(Nx.dot(a, b)))) end)
+  end
+
+  defn dense_layers(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Nx.tanh() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+    end)
+  end
+
+  defn cosine_then_tanh(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Nx.cos() |> Nx.tanh() |> Nx.dot(w2) |> Nx.sum()
+    end)
+  end
+
+  describe "plan/3" do
+    test "keeps nothing when everything the gradient reads is cheap to compute from the inputs" do
+      t = Nx.iota({1000}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&two_cosines/4).(t, t, t, t)
+
+      # The gradient reads the sum and the first cosine, 4000 bytes each.
+      # Both can be computed again from the inputs, which are in memory anyway.
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.read) == [:add, :cos]
+      assert plan.read_bytes == 8000
+      assert plan.keep == []
+      assert plan.keep_bytes == 0
+    end
+
+    test "keeps the result of a dot and computes the cosine of it again" do
+      t = Nx.iota({100, 100}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&two_cosines_of_dot/2).(t, t)
+
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.read) == [:cos, :dot]
+      assert plan.read_bytes == 80_000
+      assert ops(plan.keep) == [:dot]
+      assert plan.keep_bytes == 40_000
+    end
+
+    test "keeps the result of a dot, which is not computed again" do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads)
+      assert plan.keep_bytes > 0
+      assert Enum.all?(plan.keep, &(&1.data.op == :dot))
+      assert plan.keep_bytes <= plan.read_bytes
+    end
+  end
+
+  describe "plan/3 with :recompute_price" do
+    setup do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
+      %{value: value, grads: grads}
+    end
+
+    test "keeps only the inputs at a price of zero", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads, recompute_price: 0)
+      assert plan.keep == []
+      assert :dot in ops(plan.again)
+    end
+
+    test "keeps everything the gradient reads at a high price", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads, recompute_price: 10.0)
+      assert plan.again == []
+      assert ops(plan.keep) == ops(plan.read)
+    end
+
+    # Keeping a result costs its 40,000 bytes. Computing the dot again moves
+    # 100 times that and the cosine twice, so at 0.4 the dot is kept and the
+    # cosine of it is computed again.
+    test "computes again what is cheap for its size in between" do
+      t = Nx.iota({100, 100}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&two_cosines_of_dot/2).(t, t)
+
+      plan = Recompute.plan(value, grads, recompute_price: 0.4)
+      assert ops(plan.keep) == [:dot]
+      assert ops(plan.again) == [:cos]
+    end
+
+    test "whole_recomputations keeps an element-wise result only next to a dot" do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&cosine_then_tanh/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads, recompute_price: 10.0)
+      assert :tanh in ops(plan.keep)
+
+      # The cosine reads the dot, the tanh reads the cosine.
+      plan = Recompute.plan(value, grads, recompute_price: 10.0, whole_recomputations: true)
+      refute :tanh in ops(plan.keep)
+      assert :tanh in ops(plan.again)
+      assert Enum.all?(plan.keep, &(&1.data.op in [:dot, :cos]))
+    end
+  end
+
+  defn first_dot_recomputed(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Recompute.recompute() |> Nx.tanh() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+    end)
+  end
+
+  defn first_tanh_kept(x, w1, w2) do
+    value_and_grad({w1, w2}, fn {w1, w2} ->
+      x |> Nx.dot(w1) |> Nx.tanh() |> Recompute.keep() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+    end)
+  end
+
+  describe "plan/3 with keep/1 and recompute/1" do
+    setup do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      %{x: x, w: w}
+    end
+
+    test "keeps both dots and computes both tanh again without marks", %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&dense_layers/3).(x, w, w)
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.keep) == [:dot, :dot]
+      assert ops(plan.again) == [:tanh, :tanh]
+    end
+
+    # The gradient then needs the tanh of it, which is kept or computed
+    # again from the inputs through the dot.
+    test "never keeps a dot marked with recompute/1, whatever the price", %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&first_dot_recomputed/3).(x, w, w)
+
+      for opts <- [[], [recompute_price: 0.4], [recompute_price: 10.0]] do
+        plan = Recompute.plan(value, grads, opts)
+        assert Enum.count(plan.keep, &(&1.data.op == :dot)) <= 1
+
+        assert Enum.count(plan.keep, &(&1.data.op == :dot)) +
+                 Enum.count(plan.keep, &(&1.data.op == :tanh)) >= 1
+      end
+    end
+
+    # With the tanh kept, the gradient needs neither the dot before it nor
+    # another run of the tanh.
+    test "keeps a tanh marked with keep/1", %{x: x, w: w} do
+      {value, grads} = Nx.Defn.debug_expr(&first_tanh_kept/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads)
+      assert ops(plan.keep) == [:dot, :tanh]
+      # The mark is a node of its own and counts as computed again.
+      assert ops(plan.again) == [:metadata, :tanh]
+
+      plan = Recompute.plan(value, grads, recompute_price: 0)
+      assert ops(plan.keep) == [:tanh]
+    end
+  end
+
+  defn four_layers(x, w) do
+    value_and_grad(w, fn w ->
+      x
+      |> Nx.dot(w[0])
+      |> Nx.tanh()
+      |> Nx.dot(w[1])
+      |> Nx.tanh()
+      |> Nx.dot(w[2])
+      |> Nx.tanh()
+      |> Nx.dot(w[3])
+      |> Nx.tanh()
+      |> Nx.sum()
+    end)
+  end
+
+  defn six_layers(x, w) do
+    value_and_grad(w, fn w ->
+      x
+      |> Nx.dot(w[0])
+      |> Nx.tanh()
+      |> Nx.dot(w[1])
+      |> Nx.tanh()
+      |> Nx.dot(w[2])
+      |> Nx.tanh()
+      |> Nx.dot(w[3])
+      |> Nx.tanh()
+      |> Nx.dot(w[4])
+      |> Nx.tanh()
+      |> Nx.dot(w[5])
+      |> Nx.tanh()
+      |> Nx.sum()
+    end)
+  end
+
+  describe "plan/3 with :memory_budget" do
+    setup do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({4, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&four_layers/2).(x, w)
+      %{value: value, grads: grads}
+    end
+
+    # Each dot is 1024 bytes and the cut keeps the four of them.
+    test "changes nothing when the estimate already fits", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      assert Enum.count(plan.keep, &(&1.data.op == :dot)) == 4
+      assert plan.estimated_peak >= 4 * 1024
+
+      assert Recompute.plan(value, grads, memory_budget: plan.estimated_peak).keep == plan.keep
+    end
+
+    test "drops kept dots until the estimate fits", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      budget = plan.estimated_peak - 1024
+
+      smaller = Recompute.plan(value, grads, memory_budget: budget)
+      assert smaller.estimated_peak <= budget
+      assert Enum.count(smaller.keep, &(&1.data.op == :dot)) == 3
+      assert Enum.count(smaller.again, &(&1.data.op == :dot)) == 1
+    end
+
+    # A dot computed again is held while the gradient needs it, next to the
+    # dots of the gradient itself, so dropping a second one of four does not
+    # lower the estimate.
+    test "stops when no single drop lowers the estimate", %{value: value, grads: grads} do
+      plan = Recompute.plan(value, grads)
+      smallest = Recompute.plan(value, grads, memory_budget: 0)
+
+      assert smallest.estimated_peak < plan.estimated_peak
+      assert smallest.estimated_peak > 0
+      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 3
+      assert Recompute.plan(value, grads, memory_budget: 1).keep == smallest.keep
+    end
+
+    # The first layers are dropped first, which the gradient then computes
+    # again in a row.
+    test "drops the dots nearest the inputs first" do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+      budget = Recompute.plan(value, grads).estimated_peak - 2 * 1024
+
+      layer = fn dot ->
+        Enum.count(Nx.Defn.Tree.scope_ids(dot), fn {_id, op} -> op == :dot end)
+      end
+
+      plan = Recompute.plan(value, grads, memory_budget: budget)
+      kept = plan.keep |> Enum.filter(&(&1.data.op == :dot)) |> Enum.map(layer)
+      assert Enum.sort(kept) == [3, 4, 5, 6]
+    end
+
+    test "never drops a result marked with keep/1" do
+      x = Nx.iota({8, 4}, type: :f32)
+      w = Nx.iota({4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&first_tanh_kept/3).(x, w, w)
+
+      plan = Recompute.plan(value, grads, memory_budget: 0)
+      assert :tanh in ops(plan.keep)
+    end
+  end
+
+  describe "candidates/3 and search/3" do
+    setup do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32) |> Nx.divide(100)
+      layers = fn w -> Enum.reduce(0..5, x, &(&2 |> Nx.dot(w[&1]) |> Nx.tanh())) |> Nx.sum() end
+      {value, grads} = Nx.Defn.debug_expr(&Recompute.trace(&1, layers)).(w)
+      %{w: w, layers: layers, value: value, grads: grads}
+    end
+
+    test "candidates/3 lists options from the lowest estimate to the highest" do
+      x = Nx.iota({64, 4}, type: :f32)
+      w = Nx.iota({6, 4, 4}, type: :f32)
+      {value, grads} = Nx.Defn.debug_expr(&six_layers/2).(x, w)
+
+      candidates = Recompute.candidates(value, grads)
+      estimates = Enum.map(candidates, &elem(&1, 1))
+
+      assert hd(estimates) == Enum.min(estimates)
+      assert List.last(estimates) == Recompute.plan(value, grads).estimated_peak
+
+      # Each is a budget the planner stops at with the estimate it names.
+      for {options, estimate} <- candidates do
+        assert Recompute.plan(value, grads, options).estimated_peak == estimate
+        assert options[:copies] in [:auto, :shared]
+      end
+    end
+
+    test "search/3 keeps the candidate measured to take the least", context do
+      %{w: w, layers: layers, value: traced_value, grads: traced_grads} = context
+
+      # Favors the highest estimate with the gradients left untied.
+      highest =
+        traced_value
+        |> Recompute.candidates(traced_grads)
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.uniq()
+        |> Enum.at(2)
+
+      measure = fn options ->
+        send(self(), {:measured, options})
+        if options[:memory_budget] == highest and !options[:tie_gradients], do: 10, else: 100
+      end
+
+      found =
+        Recompute.search(traced_value, traced_grads,
+          measure: measure,
+          max_measured: 6,
+          starts: [[]]
+        )
+
+      # Two candidates of each of the three lowest estimates are measured.
+      assert found.memory == 10
+      assert found.options[:memory_budget] == highest
+      assert found.options[:copies] == :auto
+      assert found.options[:tie_value] == true
+      assert length(found.measured) == 6
+      for _ <- 1..6, do: assert_received({:measured, _options})
+      refute_received {:measured, _options}
+
+      {value, grad} = Nx.Defn.value_and_grad(w, layers)
+      {new_value, new_grad} = Recompute.value_and_grad(w, layers, found.options)
+      Nx.Testing.assert_all_close(new_value, value)
+      Nx.Testing.assert_all_close(new_grad, grad)
+    end
+
+    test "search/3 keeps the fastest candidate that fits the budget",
+         %{value: value, grads: grads} do
+      # Memory falls and time rises with each tie.
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      time = fn options ->
+        send(self(), {:timed, options})
+        if options[:tie_gradients], do: 30, else: 20
+      end
+
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 60)
+      assert {found.memory, found.time} == {50, 20}
+      assert found.options[:tie_value] == true
+      refute found.options[:tie_gradients]
+
+      # Nothing fits, or no budget: the fastest of those near the least.
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 1)
+      assert {found.memory, found.time} == {40, 30}
+
+      found = Recompute.search(value, grads, measure: measure, time: time, memory_slack: 0.25)
+      assert {found.memory, found.time} == {50, 20}
+    end
+
+    test "search/3 times only the candidates the memory leaves", %{value: value, grads: grads} do
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      time = fn options ->
+        send(self(), {:timed, options})
+        1
+      end
+
+      found = Recompute.search(value, grads, measure: measure, time: time, starts: [[]])
+      timed = for {options, _estimate, _memory, time} <- found.measured, time, do: options
+
+      assert length(found.measured) == 8
+      assert length(timed) == 4
+      assert Enum.all?(timed, & &1[:tie_gradients])
+      for _ <- 1..4, do: assert_received({:timed, _options})
+      refute_received {:timed, _options}
+    end
+
+    test "search/3 without a time keeps the gradients untied only when that takes no more",
+         %{value: value, grads: grads} do
+      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: 60, max_measured: 2)
+      assert found.memory == 40
+      assert found.time == nil
+      assert found.options[:tie_gradients]
+
+      found =
+        Recompute.search(value, grads,
+          measure: fn _ -> 50 end,
+          memory_budget: 60,
+          max_measured: 2
+        )
+
+      refute found.options[:tie_gradients]
+    end
+
+    test "search/3 with a budget measures from the plan that computes the least again",
+         %{value: value, grads: grads} do
+      # Every plan takes twice its estimate.
+      measure = fn options -> 2 * options[:memory_budget] end
+      estimates = value |> Recompute.candidates(grads) |> Enum.map(&elem(&1, 1))
+      budget = round(1.5 * (Enum.min(estimates) + Enum.max(estimates)))
+
+      found = Recompute.search(value, grads, measure: measure, memory_budget: budget)
+      [{_options, first, _memory, _time} | _] = found.measured
+
+      # It starts at the highest estimate under the budget and ends at the
+      # highest that fits when doubled.
+      assert first <= budget
+      assert first >= 0.9 * (estimates |> Enum.filter(&(&1 <= budget)) |> Enum.max())
+      assert found.memory <= budget
+
+      assert found.memory >=
+               0.9 * (estimates |> Enum.filter(&(2 * &1 <= budget)) |> Enum.max()) * 2
+
+      assert found.memory > 2 * Enum.min(estimates)
+    end
+
+    test "search/3 follows the start that takes the least", %{value: value, grads: grads} do
+      starts = [[], [recompute_price: 0]]
+      measure = fn options -> if options[:recompute_price] == 0, do: 10, else: 100 end
+
+      found = Recompute.search(value, grads, measure: measure, starts: starts)
+      assert found.memory == 10
+      assert found.options[:recompute_price] == 0
+
+      # Two candidates of the first start, and what the second has.
+      prices = for {options, _, _, _} <- found.measured, do: options[:recompute_price]
+      assert Enum.count(prices, &is_nil/1) == 2
+      assert Enum.count(prices, &(&1 == 0)) == 2
+
+      # Under a budget each start is measured down to a candidate that fits.
+      found = Recompute.search(value, grads, measure: measure, starts: starts, memory_budget: 50)
+      assert found.memory == 10
+      assert Enum.any?(found.measured, fn {options, _, _, _} -> !options[:recompute_price] end)
+    end
+
+    test "search/3 measures starts that keep the same results once",
+         %{value: value, grads: grads} do
+      measure = fn _options -> 100 end
+      once = Recompute.search(value, grads, measure: measure, starts: [[]])
+      twice = Recompute.search(value, grads, measure: measure, starts: [[], []])
+      assert length(twice.measured) == length(once.measured)
+
+      # A cut option of the caller is the only start.
+      found = Recompute.search(value, grads, measure: measure, recompute_price: 0)
+
+      assert Enum.all?(found.measured, fn {options, _, _, _} -> options[:recompute_price] == 0 end)
+    end
+
+    test "search/3 without a time keeps what computes the least again",
+         %{value: value, grads: grads} do
+      found = Recompute.search(value, grads, measure: fn _options -> 100 end, max_measured: 40)
+
+      works =
+        for {options, _, _, nil} <- found.measured,
+            do: Recompute.plan(value, grads, options).again_work
+
+      assert found.time == nil
+      assert length(Enum.uniq(works)) > 1
+      assert Recompute.plan(value, grads, found.options).again_work == Enum.min(works)
+    end
+  end
+
+  defp gelu_layers(x, {w1, w2}) do
+    gelu = fn h ->
+      Nx.multiply(h, Nx.multiply(0.5, Nx.add(1.0, Nx.erf(Nx.divide(h, 1.4142135)))))
+    end
+
+    x |> Nx.dot(w1) |> gelu.() |> Nx.dot(w2) |> gelu.() |> Nx.sum()
+  end
+
+  describe "value_and_grad/3" do
+    setup do
+      key = Nx.Random.key(7)
+      {x, key} = Nx.Random.normal(key, shape: {6, 4})
+      {w1, key} = Nx.Random.normal(key, shape: {4, 5})
+      {w2, _key} = Nx.Random.normal(key, shape: {5, 3})
+      %{x: x, w1: w1, w2: w2}
+    end
+
+    test "matches Nx.Defn.value_and_grad/2", %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      {new_value, {new_grad1, new_grad2}} =
+        Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      Nx.Testing.assert_all_close(new_value, value)
+      Nx.Testing.assert_all_close(new_grad1, grad1)
+      Nx.Testing.assert_all_close(new_grad2, grad2)
+    end
+
+    test "matches when everything the gradient reads is computed again" do
+      t = Nx.tensor([0.1, 0.2, 0.3])
+      fun = fn {a, b} -> Nx.sum(Nx.cos(Nx.cos(Nx.add(a, b)))) end
+
+      {value, {grad_a, grad_b}} = Nx.Defn.value_and_grad({t, t}, fun)
+      {new_value, {new_grad_a, new_grad_b}} = Recompute.value_and_grad({t, t}, fun)
+
+      Nx.Testing.assert_all_close(new_value, value)
+      Nx.Testing.assert_all_close(new_grad_a, grad_a)
+      Nx.Testing.assert_all_close(new_grad_b, grad_b)
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 for every price and way of copying",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      for price <- [0, 0.003, 0.4, 10.0],
+          copies <- [:shared, :per_reader, :auto],
+          extra <- [[], [whole_recomputations: true]] do
+        opts = [recompute_price: price, copies: copies] ++ extra
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), opts)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    # At a price of zero the dots are computed again too. Several operations
+    # of the gradient read the first one.
+    test "copies: :per_reader repeats a dot that :shared and :auto compute again once",
+         %{x: x, w1: w1, w2: w2} do
+      dots = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" dot ") |> length()
+      end
+
+      shared = dots.(recompute_price: 0, copies: :shared)
+      assert dots.(recompute_price: 0, copies: :auto) == shared
+      assert dots.(recompute_price: 0, copies: :per_reader) > shared
+    end
+
+    test "copies: :auto repeats an element-wise operation that :shared computes again once",
+         %{x: x, w1: w1, w2: w2} do
+      erfs = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" erf ") |> length()
+      end
+
+      assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 with the value and the gradients tied",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      barriers = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split("barrier") |> length()
+      end
+
+      for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]],
+          ties <- [
+            [tie_value: true],
+            [tie_gradients: true],
+            [tie_value: true, tie_gradients: true]
+          ] do
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), base ++ ties)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+        assert barriers.(base ++ ties) > barriers.(base)
+      end
+    end
+
+    test "marks the value and the gradients of the weights in place of tying them",
+         %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      count = fn opts, word ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+
+        Nx.Defn.debug_expr(fun).({w1, w2})
+        |> inspect(limit: :infinity)
+        |> String.split(word)
+        |> length()
+      end
+
+      for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]] do
+        marks = base ++ [tie_value: :mark, tie_gradients: :mark]
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), marks)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+
+        # The value and the gradient of each of the two weights.
+        assert count.(marks, ":early") == count.(base, ":early") + 3
+        assert count.(marks, "barrier") == count.(base, "barrier")
+      end
+    end
+
+    test "a memory budget makes copies: :auto the default", %{x: x, w1: w1, w2: w2} do
+      erfs = fn opts ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" erf ") |> length()
+      end
+
+      budget = [recompute_price: 0, memory_budget: 1_000_000]
+      assert erfs.(budget) == erfs.(budget ++ [copies: :auto])
+      assert erfs.(budget) > erfs.(budget ++ [copies: :shared])
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 with results marked by keep/1 and recompute/1",
+         %{x: x, w1: w1, w2: w2} do
+      marked = fn {w1, w2} ->
+        x
+        |> Nx.dot(w1)
+        |> Recompute.recompute()
+        |> Nx.tanh()
+        |> Recompute.keep()
+        |> Nx.dot(w2)
+        |> Recompute.recompute()
+        |> Nx.tanh()
+        |> Nx.sum()
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, marked)
+
+      for opts <- [[], [recompute_price: 0.4, copies: :auto]] do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, marked, opts)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "matches Nx.Defn.value_and_grad/2 under a memory budget", %{x: x, w1: w1, w2: w2} do
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+      for budget <- [0, 100, 1000], copies <- [:shared, :auto] do
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1),
+            memory_budget: budget,
+            copies: copies
+          )
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "keep/1 and recompute/1 return a tensor that is not an expression as it is" do
+      t = Nx.tensor([1.0, 2.0])
+      assert Recompute.keep(t) == t
+      assert Recompute.recompute(t) == t
+    end
+
+    @everything [
+      [],
+      [recompute_price: 0.0],
+      [recompute_price: 0.003, whole_recomputations: true, copies: :per_reader],
+      [tie_value: true, tie_gradients: true],
+      [memory_budget: 0, tie_value: true]
+    ]
+
+    test "matches Nx.Defn.value_and_grad/2 with vectorized variables and inputs",
+         %{x: x, w1: w1, w2: w2} do
+      many_x = Nx.stack([x, Nx.multiply(x, 0.5)]) |> Nx.vectorize(:inputs)
+      many_w1 = Nx.stack([w1, Nx.negate(w1), Nx.multiply(w1, 2)]) |> Nx.vectorize(:weights)
+
+      for {x, w1} <- [{many_x, w1}, {x, many_w1}, {many_x, many_w1}], options <- @everything do
+        {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), options)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "runs a hook once whatever is computed again", %{x: x, w1: w1, w2: w2} do
+      test = self()
+
+      hooked = fn {w1, w2} ->
+        hidden = x |> Nx.dot(w1) |> Nx.tanh()
+        hidden = Nx.io_call(hidden, :hidden, &send(test, {:hidden, &1}))
+        hidden |> Nx.cos() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, hooked)
+      assert_received {:hidden, hidden}
+      refute_received {:hidden, _}
+
+      for options <- @everything do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, hooked, options)
+        assert_received {:hidden, new_hidden}
+        refute_received {:hidden, _}
+
+        Nx.Testing.assert_all_close(new_hidden, hidden)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "can be differentiated", %{x: x, w1: w1, w2: w2} do
+      squared = fn {grad1, grad2} ->
+        Nx.add(Nx.sum(Nx.pow(grad1, 2)), Nx.sum(Nx.pow(grad2, 2)))
+      end
+
+      {expected1, expected2} =
+        Nx.Defn.grad({w1, w2}, fn weights ->
+          {_value, grads} = Nx.Defn.value_and_grad(weights, &gelu_layers(x, &1))
+          squared.(grads)
+        end)
+
+      for options <- @everything do
+        {second1, second2} =
+          Nx.Defn.grad({w1, w2}, fn weights ->
+            {_value, grads} = Recompute.value_and_grad(weights, &gelu_layers(x, &1), options)
+            squared.(grads)
+          end)
+
+        Nx.Testing.assert_all_close(second1, expected1)
+        Nx.Testing.assert_all_close(second2, expected2)
+      end
+    end
+
+    test "differentiates a function that takes a gradient", %{x: x, w1: w1, w2: w2} do
+      penalty = fn {w1, w2} ->
+        grad = Nx.Defn.grad(w2, &gelu_layers(x, {w1, &1}))
+        Nx.sum(Nx.tanh(Nx.pow(grad, 2)))
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, penalty)
+
+      for options <- @everything do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, penalty, options)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "copies what it computes again and ties the copies with a barrier", %{
+      x: x,
+      w1: w1,
+      w2: w2
+    } do
+      count = fn fun ->
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split("erf ") |> length()
+      end
+
+      plain = count.(&Nx.Defn.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end))
+      again = count.(&Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end))
+      assert again > plain
+
+      {_value, grads} =
+        Nx.Defn.debug_expr(&Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end)).(
+          {w1, w2}
+        )
+
+      assert inspect(grads, limit: :infinity) =~ "barrier"
+    end
+  end
+end
