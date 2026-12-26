@@ -52,7 +52,7 @@ Gradient of the sum of the output with respect to all weights, f32. Memory is XL
 * The search without a budget leaves between 22% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals or beats the least memory found by hand on five of the six cases; the CUDA encoder is the exception, under "Not done".
 * Under a budget, 24 of 24 searches returned a gradient that fits. Without a time function the gradient found is within 5 ms of the one found with it.
 * The search starts from three cuts: the default, a `:recompute_price` of 0.003, and that price with `:whole_recomputations`. Against the default alone it changes three of twelve searches, all for the better: the host encoder goes from 145.4 MB at 189 ms to 138.6 MB at 161 ms, the CUDA encoder under a budget from 747.6 MB at 71 ms to 725.8 MB at 62 ms, and host dense + ReLU under a budget from 163.6 to 155.2 MB.
-* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8: 0.8 to 6 s on the host, 9 to 13 s on the dense models on CUDA, and 36 to 42 s on the CUDA encoder against 23 to 25 s from one start.
+* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8: 0.9 to 6 s on the host, 9 to 13 s on the dense models on CUDA, and 38 to 42 s on the CUDA encoder against 23 to 25 s from one start.
 * Gradients against plain: within 1.5e-7 relative on the host; on CUDA identical on the dense models and 9e-6 relative on the encoder at the default precision.
 
 ## Two findings in XLA
@@ -72,7 +72,8 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 
 ## Not done
 
-* Without a budget the search follows the start whose lowest estimate measures least. On the CUDA encoder that is the default, at 419.4 MB, where a price set by hand reached 397.7 MB in an earlier run.
+* Without a budget the search follows the two starts whose lowest estimates measure least, and of each estimate it measures two candidates, both with per-reader copies. On the CUDA encoder it ends at 419.4 MB. Of the 60 candidates of the price start one takes 397.7 MB: shared copies with the value tied, at the second lowest estimate. The search does not reach it, because that start measures third and because the candidate is not one of the two measured. The next best of that start takes 432.2 MB.
+* Following the second start changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder.
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
 * Vectorized inputs, hooks and higher-order gradients have no tests.
 * Three models is a small sample, and none has separate weights per layer.
