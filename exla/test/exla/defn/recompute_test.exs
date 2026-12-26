@@ -281,6 +281,25 @@ defmodule EXLA.Defn.RecomputeTest do
       assert_all_close(new_value, value, rtol: 1.0e-4)
       assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
 
+      # Two gradients are searched one after the other.
+      two = fn w, x ->
+        {Nx.Defn.grad(w, &layers(&1, x)), Nx.Defn.grad(w, &Nx.sum(Nx.cos(layers(&1, x))))}
+      end
+
+      two_bytes =
+        &EXLA.Executable.memory_stats(EXLA.to_executable(two, [w, x], &1)).temp_size_in_bytes
+
+      found = EXLA.Defn.Recompute.search(two, [w, x])
+      assert {:each, [_, _]} = found.options
+      assert [_, _] = found.searches
+      assert found.memory == two_bytes.(recompute: found.options)
+      assert found.memory <= two_bytes.(recompute: true)
+
+      {grad1, grad2} = EXLA.jit(two).(w, x)
+      {new_grad1, new_grad2} = EXLA.jit(two, recompute: found.options).(w, x)
+      assert_all_close(new_grad1, grad1, rtol: 1.0e-4, atol: 1.0e-5)
+      assert_all_close(new_grad2, grad2, rtol: 1.0e-4, atol: 1.0e-5)
+
       assert_raise ArgumentError, ~r/takes no gradient/, fn ->
         EXLA.Defn.Recompute.search(&Nx.add/2, [x, x])
       end

@@ -6,6 +6,7 @@ defmodule EXLA.Defn.Recompute do
   #
   #     EXLA.jit(&train_step/2, recompute: true)
   #     EXLA.jit(&train_step/2, recompute: [memory_budget: 500_000_000])
+  #     EXLA.jit(&train_step/2, recompute: {:each, [[], [memory_budget: 0]]})
   #
   # Which plan takes the least memory is not known without compiling it, so
   # `search/3` measures some and returns the options of the best:
@@ -24,9 +25,11 @@ defmodule EXLA.Defn.Recompute do
   and `:time`. The result is the one of that function. It is kept for the
   next call with the same function, shapes and options.
 
-  The candidates are listed for the last gradient `function` takes, which
-  for a gradient of a gradient is the outer one. Every gradient in
-  `function` is planned with the options found.
+  A function that takes several gradients is searched one gradient after
+  the other, in the order they start, each with the options found for the
+  ones before it and no option for the ones after. The `:options` of the
+  result are `{:each, options}`, with one list for each gradient, and
+  `:searches` has the result of each search.
   """
   def search(function, args, options \\ []) do
     {search, options} = Keyword.split(options, @search)
@@ -37,18 +40,29 @@ defmodule EXLA.Defn.Recompute do
         Nx.Defn.Recompute.traced()
         Nx.Defn.jit_apply(function, templates, compiler: Nx.Defn.Debug, recompute: :trace)
 
-        {value, gradients} =
-          case Nx.Defn.Recompute.traced() do
-            [last | _] -> last
-            [] -> raise ArgumentError, "the function given to search/3 takes no gradient"
-          end
+        traced = Nx.Defn.Recompute.traced()
 
-        measure = fn recompute ->
-          executable = EXLA.to_executable(function, templates, [recompute: recompute] ++ options)
+        if traced == [],
+          do: raise(ArgumentError, "the function given to search/3 takes no gradient")
+
+        measure = fn each ->
+          recompute = [recompute: {:each, each}]
+          executable = EXLA.to_executable(function, templates, recompute ++ options)
           EXLA.Executable.memory_stats(executable).temp_size_in_bytes
         end
 
-        {nil, Nx.Defn.Recompute.search(value, gradients, [measure: measure] ++ search)}
+        {each, searches} =
+          traced
+          |> Enum.with_index()
+          |> Enum.reduce({List.duplicate([], length(traced)), []}, fn
+            {{value, gradients}, index}, {each, searches} ->
+              measure = &measure.(List.replace_at(each, index, &1))
+              found = Nx.Defn.Recompute.search(value, gradients, [measure: measure] ++ search)
+              {List.replace_at(each, index, found.options), [found | searches]}
+          end)
+
+        {nil,
+         %{options: {:each, each}, memory: hd(searches).memory, searches: Enum.reverse(searches)}}
       end)
 
     found

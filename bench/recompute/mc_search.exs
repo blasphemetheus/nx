@@ -56,6 +56,8 @@ if System.get_env("DEFAULT") == "1" do
 end
 
 price = if p = System.get_env("PRICE"), do: [recompute_price: String.to_float(p)], else: []
+# WHOLE=1 adds `whole_recomputations: true` to the start.
+price = if System.get_env("WHOLE") == "1", do: price ++ [whole_recomputations: true], else: price
 
 # ALL=N measures the N candidates with the lowest estimates, whatever the search would pick.
 if n = System.get_env("ALL") do

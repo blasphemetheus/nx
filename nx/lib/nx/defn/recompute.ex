@@ -72,10 +72,17 @@ defmodule Nx.Defn.Recompute do
   # through. With `:trace` in place of options, the gradient is left as it
   # is and kept for `traced/0`, for a search to list its candidates from.
   def transform(to_grad, fun, transform, :trace) do
+    index = index()
     seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
     traced = Nx.Defn.Grad.transform(to_grad, fun, transform, seed)
-    Process.put(__MODULE__, [traced | Process.get(__MODULE__, [])])
+    Process.put(__MODULE__, [{index, traced} | Process.get(__MODULE__, [])])
     traced
+  end
+
+  # One list of options for each gradient of the function, in the order
+  # the gradients start.
+  def transform(to_grad, fun, transform, {:each, each}) do
+    transform(to_grad, fun, transform, Enum.at(each, index(), []))
   end
 
   def transform(to_grad, fun, transform, opts) do
@@ -100,8 +107,25 @@ defmodule Nx.Defn.Recompute do
 
   @doc false
   # The gradients a function compiled with `recompute: :trace` went
-  # through in this process, the last first, as `{value, gradients}`.
-  def traced(), do: Process.delete(__MODULE__) || []
+  # through in this process, as `{value, gradients}` in the order they
+  # started, which is the order of the options of `{:each, options}`.
+  def traced() do
+    (Process.delete(__MODULE__) || []) |> Enum.sort() |> Enum.map(&elem(&1, 1))
+  end
+
+  # The position of a gradient among those of the function being traced.
+  defp index() do
+    trace = Nx.Defn.Compiler.__trace__()
+
+    index =
+      case Process.get({__MODULE__, :index}) do
+        {^trace, last} -> last + 1
+        _ -> 0
+      end
+
+    Process.put({__MODULE__, :index}, {trace, index})
+    index
+  end
 
   @doc """
   Returns the value and the gradient of `fun` as expressions with the seed

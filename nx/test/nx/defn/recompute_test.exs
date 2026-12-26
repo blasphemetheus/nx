@@ -560,11 +560,17 @@ defmodule Nx.Defn.RecomputeTest do
         end
       end
 
-      # A search lists its candidates from the last gradient traced, here
-      # the one whose function returns a tuple.
+      # Each gradient can be given its own options, in the order they start.
+      first = barriers.(recompute: {:each, [[memory_budget: 0]]})
+      assert first > barriers.(recompute: true)
+      assert first < barriers.(recompute: [memory_budget: 0])
+
+      # A search lists its candidates from the gradients traced, in that
+      # order: the first takes two variables, the last returns a tuple.
       Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: :trace).(w1, w2)
-      assert [{{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} | _] = traced = Recompute.traced()
-      assert length(traced) == 4
+      traced = Recompute.traced()
+      assert [{%Nx.Tensor{}, {%Nx.Tensor{}, %Nx.Tensor{}}}, _, _, _] = traced
+      assert {{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} = List.last(traced)
       assert Recompute.traced() == []
     end
 
