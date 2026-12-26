@@ -1,8 +1,8 @@
 # Benchmarks of Nx.Defn.Recompute
 
-Scripts behind the figures in the description of the prototype. They were
-written in a scratch directory, and the `mc_run*.sh` scripts still name it in
-their `B=` line: point that at this directory before running one.
+Scripts behind the figures in the description of the prototype. The
+`mc_run*.sh` scripts take the directory to write their logs to, and name
+this directory in their `S=` line: point that at your checkout.
 
 ## Elixir
 
@@ -16,9 +16,26 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
   * `mc_reuse.exs` - a plan found at one batch size used at another
   * `mc_plan_time.exs` - the time the planner takes
   * `mc_export.exs OUTDIR` - writes the dense GELU gradient as StableHLO text,
-    plain and with the plan of the search untied, value tied and both tied
-  * `mc_run41.sh`, `mc_run45.sh`, `mc_run47.sh` - the runs over the six cases,
-    the starting cuts, and XLA's own settings
+    plain and with the plan of the search with nothing marked as early, the
+    value marked, and the value and the gradients of the weights marked
+  * `mc_ties.exs MODEL LAYERS WIDTH BATCH` - the plan the search finds with
+    each choice of what the planner marks, and with EXLA acting on the marks
+    or not
+  * `mc_release_early.exs MODEL LAYERS WIDTH BATCH` - the kinds of
+    `release_early:` of EXLA on the plain gradient and on the plan of the
+    search
+  * `mc_split.exs MODEL LAYERS WIDTH BATCH` - the gradient of a dense model
+    as a forward and a backward program
+  * `mc_run61.sh OUTDIR` - the search without a budget on the six cases;
+    `STARTS=one` searches from the default cut alone
+  * `mc_run66.sh OUTDIR` - the search under a budget of 60% of plain, with a
+    time function and without
+  * `mc_run65.sh OUTDIR` - `mc_ties.exs` on the six cases
+  * `mc_run63.sh OUTDIR` - `mc_release_early.exs` on the six cases
+  * `mc_run64.sh OUTDIR` - `mc_split.exs` on the dense models
+  * `mc_run60.sh OUTDIR` - one start against three, with and without a budget
+  * `mc_run41.sh`, `mc_run45.sh`, `mc_run47.sh` - earlier runs over the six
+    cases, the starting cuts, and XLA's own settings
 
 The six cases are `gelu 8 1024 32768`, `relu 8 1024 32768` and
 `encoder 4 512 64` on CUDA, and `gelu 8 1024 4096`, `relu 8 1024 4096` and

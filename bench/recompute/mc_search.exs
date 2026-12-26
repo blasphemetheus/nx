@@ -48,6 +48,13 @@ plain_memory = memory.(plain)
 {{_value, plain_grads}, plain_ms} = time.(plain)
 IO.puts("plain: #{mb.(plain_memory)} MB, #{plain_ms} ms")
 
+# DEFAULT=1 measures value_and_grad/3 without options and stops.
+if System.get_env("DEFAULT") == "1" do
+  {_result, ms} = time.(recomputed.([]))
+  IO.puts("default: #{mb.(memory.(recomputed.([])))} MB, #{ms} ms")
+  System.halt(0)
+end
+
 price = if p = System.get_env("PRICE"), do: [recompute_price: String.to_float(p)], else: []
 
 # ALL=N measures the N candidates with the lowest estimates, whatever the search would pick.

@@ -438,6 +438,37 @@ On host, with the memory-optimized scheduler:
 
 It helps the encoder alone by 20% and the dense models under the search by 12 to 14%, and makes the encoder under the search 28% worse. Neither setting stands in for choosing what to keep, nor for the ties.
 
+## From ties in the planner to marks
+
+Written after the rest of this file. The planner had two options, `:tie_value` and `:tie_gradients`, that added barriers to fix the order the compiler runs the gradient in. Both worked around the order of one compiler, so they were built again in EXLA with no knowledge of gradients (`release_early:`), and then taken out of the planner.
+
+Building them in EXLA showed that `:tie_gradients` did three things:
+
+1. It made a later reader wait for the gradient of the weights. This is the tie.
+2. It rewrote the gradients of the weights first. A `dot` computed again is shared between its readers, and the copy is made for the reader rewritten first, behind a barrier with what that reader waits for. Rewritten later, the gradient of the weights reads a copy that already waits for the reader it should run before, and no tie can then put it first.
+3. It put a barrier around every operand of the gradient that had nothing to wait for. Such a barrier orders nothing and keeps the compiler from merging the operations on either side.
+
+The third was a defect. Removing it took the CUDA encoder from 419.4 to 306.2 MB and host dense + ReLU from 104.9 to 92.3 MB, and tying the gradients stopped costing time on CUDA (85 ms tied and untied on dense + GELU, where it was 94 ms).
+
+The second is a decision about where a result is computed again, which is the planner's, and it stayed. The first went to EXLA: the planner marks the gradient of each weight, and the value, with `early: true` metadata, and EXLA makes the other readers wait. The plan the search found at the time, ordered each way, in MB:
+
+| | no ties | planner ties gradients | planner ties both | planner marks both, compiler ignores them | planner marks gradients | planner marks both | no marks, EXLA `:products` and `:outputs` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CUDA dense + GELU | 1275.1 | 696.3 | 696.3 | 1409.3 | 696.3 | 696.3 | 851.4 |
+| CUDA dense + ReLU | 755.0 | 692.1 | 692.1 | 755.0 | 692.1 | 692.1 | 717.2 |
+| CUDA encoder | 553.6 | 380.6 | 306.2 | 654.3 | 314.6 | 310.4 | 324.0 |
+| host dense + GELU | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 |
+| host dense + ReLU | 104.9 | 92.3 | 92.3 | 104.9 | 92.3 | 92.3 | 104.9 |
+| host encoder | 140.7 | 134.4 | 134.4 | 134.4 | 126.0 | 123.9 | 138.6 |
+
+With the search choosing its own plan, marks gave the same memory as ties on the four dense cases and less on the encoders (297.8 against 306.2 MB on CUDA, 123.9 against 134.4 MB on the host).
+
+Three things were tried in EXLA on the way and dropped:
+
+* A `:reductions` kind, which made the other readers of what a reduction starts from wait for it. It was the first attempt at the value of a loss and does not work as one: in a plan that computes results again the gradient reads copies, so nothing reads what the loss reads. `:outputs` replaced it.
+* An `:all_products` kind that made element-wise readers wait as well. A barrier puts what goes through it in memory, and an element-wise reader is otherwise merged with what it reads.
+* Making a reader wait through another operand when the one it shares with a product is a constant. On one plan of the CUDA encoder the marks take 310.4 MB where the planner's ties took 306.2 MB. XLA's list of what is live at the peak showed a broadcast of a constant, 16.8 MB, that a barrier had put in memory from the start of the program. Waiting through another operand removed it and lowered what is live at the peak from 474.0 to 457.2 MB, under the 465.6 MB of the planner's ties, but XLA's allocation stayed at 310.4 MB on that plan and on the six searches. The difference left is how XLA packs the buffers into one allocation.
+
 ## Not done
 
 * No EXLA test in the suite. EXLA is covered only by the gradient comparison in the benchmark.

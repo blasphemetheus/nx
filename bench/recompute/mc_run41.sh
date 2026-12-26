@@ -1,6 +1,6 @@
 # Usage: mc_run41.sh OUTDIR
-B=/tmp/claude-1000/s/451842053319/scratchpad/bench
-O=$B/$1
+S=/home/blewf/git/nx-mincut/bench/recompute
+O=$1
 mkdir -p $O
 cd /home/blewf/git/nx-mincut/nx && mix format lib/nx/defn/recompute.ex test/nx/defn/recompute_test.exs && mix compile --force --warnings-as-errors > $O/compile.log 2>&1; echo compile=$?
 mix test test/nx/defn/recompute_test.exs > $O/unit.log 2>&1; echo unit=$?
@@ -11,10 +11,10 @@ SAVED_FLAGS="$XLA_FLAGS"
 export XLA_FLAGS="$SAVED_FLAGS --xla_gpu_autotune_level=0"
 # No budget and no time, then a loose and a tight budget, each without and with a time.
 run() { name=$1; loose=$2; tight=$3; shift 3
-  timeout 2400 mix run $B/mc_search.exs "$@" > $O/${name}_least.log 2>&1; echo ${name}_least=$?
+  timeout 2400 mix run $S/mc_search.exs "$@" > $O/${name}_least.log 2>&1; echo ${name}_least=$?
   for budget in $loose $tight; do
-    BUDGET_MB=$budget timeout 2400 mix run $B/mc_search.exs "$@" > $O/${name}_${budget}_untimed.log 2>&1; echo ${name}_${budget}_untimed=$?
-    TIMED=1 BUDGET_MB=$budget timeout 2400 mix run $B/mc_search.exs "$@" > $O/${name}_${budget}_timed.log 2>&1; echo ${name}_${budget}_timed=$?
+    BUDGET_MB=$budget timeout 2400 mix run $S/mc_search.exs "$@" > $O/${name}_${budget}_untimed.log 2>&1; echo ${name}_${budget}_untimed=$?
+    TIMED=1 BUDGET_MB=$budget timeout 2400 mix run $S/mc_search.exs "$@" > $O/${name}_${budget}_timed.log 2>&1; echo ${name}_${budget}_timed=$?
   done
 }
 run cuda_gelu 1400 900 gelu 8 1024 32768
