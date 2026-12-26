@@ -15,16 +15,29 @@ defmodule Models do
     Nx.divide(e, Nx.sum(e, axes: [-1], keep_axes: true))
   end
 
-  def encoder(x, p, i) do
+  def encoder(x, p, i), do: encoder_layer(x, Map.new(p, fn {name, w} -> {name, w[i]} end))
+
+  # The same models with one tensor of weights for each layer, as a
+  # library that builds a model layer by layer has them.
+  def dense_gelu_split(x, p, i), do: x |> Nx.dot(p[i]) |> gelu()
+  def dense_relu_split(x, p, i), do: x |> Nx.dot(p[i]) |> Nx.max(0)
+
+  def encoder_split(x, p, i),
+    do: encoder_layer(x, Map.new([:q, :k, :v, :o, :up, :down], &{&1, p[{&1, i}]}))
+
+  # A 3x3 convolution with as many channels out as in.
+  def conv_gelu(x, p, i), do: x |> Nx.conv(p[i], padding: :same) |> gelu()
+
+  def encoder_layer(x, p) do
     {b, t, d} = Nx.shape(x)
     h = 8
     split = fn y -> Nx.reshape(y, {b, t, h, div(d, h)}) |> Nx.transpose(axes: [0, 2, 1, 3]) end
     n = norm(x)
-    [q, k, v] = for w <- [p.q, p.k, p.v], do: split.(Nx.dot(n, w[i]))
+    [q, k, v] = for w <- [p.q, p.k, p.v], do: split.(Nx.dot(n, w))
     a = Nx.dot(q, [3], [0, 1], k, [3], [0, 1]) |> Nx.divide(:math.sqrt(div(d, h))) |> softmax()
     o = Nx.dot(a, [3], [0, 1], v, [2], [0, 1]) |> Nx.transpose(axes: [0, 2, 1, 3]) |> Nx.reshape({b, t, d})
-    x = Nx.add(x, Nx.dot(o, p.o[i]))
-    Nx.add(x, norm(x) |> Nx.dot(p.up[i]) |> gelu() |> Nx.dot(p.down[i]))
+    x = Nx.add(x, Nx.dot(o, p.o))
+    Nx.add(x, norm(x) |> Nx.dot(p.up) |> gelu() |> Nx.dot(p.down))
   end
 
   def loss(x, p, layers, layer), do: Nx.sum(Enum.reduce(0..(layers - 1), x, &layer.(&2, p, &1)))

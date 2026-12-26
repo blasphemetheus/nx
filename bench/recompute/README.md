@@ -27,6 +27,16 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
   * `mc_step.exs MODEL LAYERS WIDTH BATCH` - a step of gradient descent
     written with `Nx.Defn.value_and_grad/2`, compiled with the `:recompute`
     option, and `EXLA.Defn.Recompute.search/3` on it
+  * `mc_run67.sh OUTDIR` - `mc_step.exs` on models with one tensor of
+    weights for each layer and on convolutions
+  * `mc_axon.exs MODEL BATCH` - a model built with Axon and trained with
+    its training step; needs `AXON_SOURCE` and `POLARIS_SOURCE`
+  * `mc_oom.exs MODEL LAYERS WIDTH BATCH` - a batch that does not fit in
+    the memory of the device, plain and planned
+  * `mc_train.exs MODEL LAYERS WIDTH BATCH` - 300 steps of training plain
+    and planned, and the difference of the losses
+  * `mc_fuzz.exs [PROGRAMS] [FIRST_SEED]` - random programs, the gradient
+    with each list of options against the plain one
   * `mc_scoped.exs` - the dense + GELU layers in the clauses of a `cond`
     and in the body of a `while`, plain and planned (`BATCH`, default 4096)
   * `mc_split.exs MODEL LAYERS WIDTH BATCH` - the gradient of a dense model

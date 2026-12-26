@@ -16,6 +16,22 @@ rand = fn shape, seed, scale -> Nx.Random.key(seed) |> Nx.Random.normal(0.0, sca
       p = %{q: w.(1, width, width), k: w.(2, width, width), v: w.(3, width, width), o: w.(4, width, width),
             up: w.(5, width, 4 * width), down: w.(6, 4 * width, width)}
       {&Models.encoder/3, p, rand.({batch, 128, width}, 7, 1.0)}
+
+    # One tensor of weights for each layer.
+    "gelu_split" ->
+      {&Models.dense_gelu_split/3, Map.new(0..(layers - 1), &{&1, rand.({width, width}, &1, 0.03)}), rand.({batch, width}, 99, 1.0)}
+
+    "relu_split" ->
+      {&Models.dense_relu_split/3, Map.new(0..(layers - 1), &{&1, rand.({width, width}, &1, 0.03)}), rand.({batch, width}, 99, 1.0)}
+
+    "encoder_split" ->
+      shapes = [q: {width, width}, k: {width, width}, v: {width, width}, o: {width, width}, up: {width, 4 * width}, down: {4 * width, width}]
+      p = for i <- 0..(layers - 1), {{name, shape}, n} <- Enum.with_index(shapes), into: %{}, do: {{name, i}, rand.(shape, 10 * i + n, 0.03)}
+      {&Models.encoder_split/3, p, rand.({batch, 128, width}, 99, 1.0)}
+
+    # WIDTH is the number of channels, on images of 32 by 32.
+    "conv" ->
+      {&Models.conv_gelu/3, Map.new(0..(layers - 1), &{&1, rand.({width, width, 3, 3}, &1, 0.03)}), rand.({batch, width, 32, 32}, 99, 1.0)}
   end
 # Plain SGD: nothing here knows about the planner.
 step = fn params, x ->
@@ -34,6 +50,21 @@ IO.puts("== #{model} #{client}")
 IO.puts("plain: #{mb.(bytes.([]))} MB, #{ms.([])} ms")
 IO.puts("recompute: true: #{mb.(bytes.(recompute: true))} MB, #{ms.(recompute: true)} ms")
 {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client) end)
-IO.puts("search: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms")
+candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
+IO.puts("search: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")
+
+# The weights after one step, against those of the plain step.
+{_loss, plain} = EXLA.jit(step, client: client).(params, x)
+{_loss, planned} = EXLA.jit(step, client: client, recompute: found.options).(params, x)
+
+diff =
+  for {key, weights} <- plain do
+    change = Nx.subtract(weights, params[key]) |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()
+    error = Nx.subtract(weights, planned[key]) |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()
+    error / max(change, 1.0e-30)
+  end
+  |> Enum.max()
+
+IO.puts("update differs from plain by at most #{Float.round(diff * 1.0, 8)} of the largest change")
 {us, _} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client) end)
 IO.puts("search again: #{div(us, 1000)} ms")

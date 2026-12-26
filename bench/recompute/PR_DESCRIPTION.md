@@ -154,6 +154,51 @@ Not done for it: the search passes its traced gradients through the process dict
 * With them every product is inside an `if`, only the clause taken runs, and the gradient takes less memory and less time than plain on both clients.
 * A `while` has nothing to gain in memory. Its gradient already computes each state again from the first one, which is why it takes five times as long as the same layers without a loop. Keeping some of the states to save that time is a different change, in the rule of the gradient of `while`, and is not tried here.
 
+## Wider tests
+
+All through the compiler option, on a training step that calls `Nx.Defn.value_and_grad/2`. Memory and time are plain against the plan of `EXLA.Defn.Recompute.search/3`.
+
+Other shapes of model (`mc_run67.sh`): one tensor of weights for each layer in place of one for all, and eight 3x3 convolutions.
+
+| | plain | `recompute: true` | search | search takes |
+| --- | --- | --- | --- | --- |
+| CUDA dense + GELU, weights per layer | 2030.0 MB, 64 ms | 1224.7 MB, 66 ms | 822.1 MB, 71 ms | 1.3 s |
+| CUDA dense + ReLU, weights per layer | 1208.0 MB, 62 ms | 1208.0 MB, 63 ms | 671.1 MB, 67 ms | 1.1 s |
+| CUDA encoder, weights per layer | 1342.2 MB, 45 ms | 906.0 MB, 46 ms | 335.5 MB, 55 ms | 7.9 s |
+| CUDA convolutions | 1213.9 MB, 11.5 ms | 879.2 MB, 11.8 ms | 543.8 MB, 14.6 ms | 0.4 s |
+| host dense + GELU, weights per layer | 419.4 MB, 110 ms | 201.3 MB, 112 ms | 134.2 MB, 115 ms | 0.2 s |
+| host dense + ReLU, weights per layer | 268.4 MB, 90 ms | 167.8 MB, 97 ms | 100.7 MB, 103 ms | 0.2 s |
+| host encoder, weights per layer | 641.7 MB, 150 ms | 369.1 MB, 162 ms | 130.1 MB, 151 ms | 1.3 s |
+| host convolutions | 302.2 MB, 91 ms | 176.4 MB, 70 ms | 100.9 MB, 79 ms | 0.2 s |
+
+Models built with Axon 0.9.0 and trained with `Axon.Loop.train_step/3` (`mc_axon.exs`): eight dense layers of 1024 with a bias and GELU, and eight convolutions with batch normalization and ReLU. `Axon.Loop.run/4` passes `recompute:` on to the compiler and ends at the same loss with it.
+
+| | plain | `recompute: true` | search | search takes |
+| --- | --- | --- | --- | --- |
+| CUDA Axon dense | 2147.5 MB, 65 ms | 2281.7 MB, 66 ms | 1342.2 MB, 76 ms | 2.9 s |
+| CUDA Axon convolutions | 1146.9 MB, 13.1 ms | 1158.8 MB, 13.8 ms | 677.2 MB, 19.9 ms | 3.3 s |
+| host Axon dense | 419.4 MB, 115 ms | 285.2 MB, 119 ms | 167.8 MB, 123 ms | 0.4 s |
+| host Axon convolutions | 436.2 MB, 145 ms | 318.8 MB, 149 ms | 201.3 MB, 183 ms | 1.6 s |
+
+* The Axon models gain less than the ones written by hand: the search leaves 59% to 62% of plain on CUDA and 40% to 46% on the host, and without the search the plan takes a little more than plain on CUDA. The dense model differs from the one above by a bias in each layer. Why that costs four buffers of activations on CUDA (1342.2 MB against 822.1 MB) has not been looked into.
+
+A batch that does not fit (`mc_oom.exs`), on a device whose allocator is limited to 27.0 GB:
+
+| | plain | `recompute: true` | search |
+| --- | --- | --- | --- |
+| dense + GELU, batch 851,968 | out of memory (27.9 GB) | out of memory (31.4 GB) | runs, 20.9 GB, 3.6 s a step |
+| encoder, batch 2,400 | out of memory (32.7 GB) | out of memory (34.0 GB) | runs, 12.6 GB, 1.5 s a step |
+| dense + GELU, batch 720,896 | runs, 23.6 GB, 3.4 s a step | out of memory (26.6 GB) | runs, 17.7 GB, 3.0 s a step |
+| encoder, batch 1,600 | runs, 23.1 GB, 0.73 s a step | runs, 22.7 GB, 0.81 s a step | runs, 8.4 GB, 0.92 s a step |
+
+* The plain figures are after XLA's own rematerialization, which runs when a program does not fit: at a batch of 720,896 it brings the dense model from 47.3 GB to 26.6 GB, which is why plain still runs there. It cannot compute again through a barrier, so the plan without the search, which keeps most results, runs out of memory at a batch where plain does not. The plan of the search ran at every batch tried.
+
+With the autotuner of the GPU compiler on, which is how a program is compiled unless it is turned off (three compilations of each, `mc_step.exs`): the memory changes by at most 5 MB from one compilation to the next. On the dense models and the encoder it is that of the tables above, and those programs are three to five times as fast, the plan included. On the convolutions it is lower for all three (1208.3, 805.5 and 470.1 MB) at about the same time, and dense + ReLU with weights per layer takes 687.9 MB with the search where it took 671.1 MB. The time the plan adds is about the same number of milliseconds and so a larger share: dense + GELU 20.7 ms plain, 21.8 ms with `recompute: true`, 27.7 ms with the search; encoder 9.5, 10.5 and 13.2 ms; convolutions 10.2, 10.7 and 13.3 ms; dense + ReLU with weights per layer 19.2, 19.5 and 22.2 ms.
+
+Training (`mc_train.exs`): 300 steps of gradient descent from the same weights, plain and with the plan of the search. The loss differs by at most 1.2e-7 relative at any step on the host, by nothing on the dense model on CUDA, and by 6.4e-7 on the encoder on CUDA.
+
+Random programs (`mc_fuzz.exs`): 1,150 programs of 4 to 13 operations (products, element-wise operations, a row computed from a weight, a product of two activations), each with seven lists of options under the evaluator, under EXLA, and under EXLA looking for products and outputs by itself; 1,000 on the host client and 150 on CUDA. Of the 24,150 gradients none differs from the plain one by more than 2.6e-6 relative. The plans with a budget of zero have 3,527 barriers between them. The programs have no `cond`, `while` or vectorized tensor, which the test files cover.
+
 ## Two programs in place of one
 
 `mc_split.exs` computes the gradient of the dense models as PyTorch does: a forward program that returns the loss and the result of each `dot`, and a backward program that takes those. It keeps what the default cut keeps, and the order between the two is fixed by running one after the other.
@@ -176,8 +221,8 @@ Two programs take more than one in the four cases. What is kept is an argument o
 * Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures one candidate, with the default copies and marks. A candidate with shared copies or without marks, or in a start that measures badly at its lowest estimate, is not reached. None of those took the least on the three models here.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient. A fix for main is proposed separately.
-* No case here runs out of memory without the planner and fits with it, which is the use it is for.
-* Three models is a small sample, and none has separate weights per layer.
+* The models built with Axon gain less than the ones written by hand, and the reason is not known.
+* Without the search the plan can take more than plain on CUDA, and near the limit of the device it stops XLA's own rematerialization. Whether `recompute: true` should exist without a search is open.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * There are two entry points, a separate function and a compiler option. Which to keep is open.
 
