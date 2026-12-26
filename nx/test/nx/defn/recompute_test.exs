@@ -331,7 +331,7 @@ defmodule Nx.Defn.RecomputeTest do
     test "search/3 keeps the candidate measured to take the least", context do
       %{w: w, layers: layers, value: traced_value, grads: traced_grads} = context
 
-      # Favors the highest estimate with the gradients left untied.
+      # Favors the highest estimate with the gradients left unmarked.
       highest =
         traced_value
         |> Recompute.candidates(traced_grads)
@@ -341,7 +341,10 @@ defmodule Nx.Defn.RecomputeTest do
 
       measure = fn options ->
         send(self(), {:measured, options})
-        if options[:memory_budget] == highest and !options[:tie_gradients], do: 10, else: 100
+
+        if options[:memory_budget] == highest and options[:mark_gradients] == false,
+          do: 10,
+          else: 100
       end
 
       found =
@@ -355,7 +358,7 @@ defmodule Nx.Defn.RecomputeTest do
       assert found.memory == 10
       assert found.options[:memory_budget] == highest
       assert found.options[:copies] == :auto
-      assert found.options[:tie_value] == true
+      assert found.options[:mark_value] != false
       assert length(found.measured) == 6
       for _ <- 1..6, do: assert_received({:measured, _options})
       refute_received {:measured, _options}
@@ -368,18 +371,18 @@ defmodule Nx.Defn.RecomputeTest do
 
     test "search/3 keeps the fastest candidate that fits the budget",
          %{value: value, grads: grads} do
-      # Memory falls and time rises with each tie.
-      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+      # Memory falls and time rises when the gradients are marked.
+      measure = fn options -> if options[:mark_gradients] == false, do: 50, else: 40 end
 
       time = fn options ->
         send(self(), {:timed, options})
-        if options[:tie_gradients], do: 30, else: 20
+        if options[:mark_gradients] == false, do: 20, else: 30
       end
 
       found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 60)
       assert {found.memory, found.time} == {50, 20}
-      assert found.options[:tie_value] == true
-      refute found.options[:tie_gradients]
+      assert found.options[:mark_value] != false
+      assert found.options[:mark_gradients] == false
 
       # Nothing fits, or no budget: the fastest of those near the least.
       found = Recompute.search(value, grads, measure: measure, time: time, memory_budget: 1)
@@ -390,7 +393,7 @@ defmodule Nx.Defn.RecomputeTest do
     end
 
     test "search/3 times only the candidates the memory leaves", %{value: value, grads: grads} do
-      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+      measure = fn options -> if options[:mark_gradients] == false, do: 50, else: 40 end
 
       time = fn options ->
         send(self(), {:timed, options})
@@ -402,19 +405,19 @@ defmodule Nx.Defn.RecomputeTest do
 
       assert length(found.measured) == 8
       assert length(timed) == 4
-      assert Enum.all?(timed, & &1[:tie_gradients])
+      assert Enum.all?(timed, &(&1[:mark_gradients] != false))
       for _ <- 1..4, do: assert_received({:timed, _options})
       refute_received {:timed, _options}
     end
 
-    test "search/3 without a time keeps the gradients untied only when that takes no more",
+    test "search/3 without a time keeps the gradients unmarked only when that takes no more",
          %{value: value, grads: grads} do
-      measure = fn options -> if options[:tie_gradients], do: 40, else: 50 end
+      measure = fn options -> if options[:mark_gradients] == false, do: 50, else: 40 end
 
       found = Recompute.search(value, grads, measure: measure, memory_budget: 60, max_measured: 2)
       assert found.memory == 40
       assert found.time == nil
-      assert found.options[:tie_gradients]
+      assert found.options[:mark_gradients] != false
 
       found =
         Recompute.search(value, grads,
@@ -423,7 +426,7 @@ defmodule Nx.Defn.RecomputeTest do
           max_measured: 2
         )
 
-      refute found.options[:tie_gradients]
+      assert found.options[:mark_gradients] == false
     end
 
     test "search/3 with a budget measures from the plan that computes the least again",
@@ -578,34 +581,7 @@ defmodule Nx.Defn.RecomputeTest do
       assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
     end
 
-    test "matches Nx.Defn.value_and_grad/2 with the value and the gradients tied",
-         %{x: x, w1: w1, w2: w2} do
-      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
-
-      barriers = fn opts ->
-        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
-        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
-        grads |> inspect(limit: :infinity) |> String.split("barrier") |> length()
-      end
-
-      for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]],
-          ties <- [
-            [tie_value: true],
-            [tie_gradients: true],
-            [tie_value: true, tie_gradients: true]
-          ] do
-        {new_value, {new_grad1, new_grad2}} =
-          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), base ++ ties)
-
-        Nx.Testing.assert_all_close(new_value, value)
-        Nx.Testing.assert_all_close(new_grad1, grad1)
-        Nx.Testing.assert_all_close(new_grad2, grad2)
-        assert barriers.(base ++ ties) > barriers.(base)
-      end
-    end
-
-    test "marks the value and the gradients of the weights in place of tying them",
-         %{x: x, w1: w1, w2: w2} do
+    test "marks the value and the gradients of the weights as early", %{x: x, w1: w1, w2: w2} do
       {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
 
       count = fn opts, word ->
@@ -618,7 +594,7 @@ defmodule Nx.Defn.RecomputeTest do
       end
 
       for base <- [[], [memory_budget: 0], [recompute_price: 0, copies: :per_reader]] do
-        marks = base ++ [tie_value: :mark, tie_gradients: :mark]
+        marks = base ++ [mark_value: true, mark_gradients: true]
 
         {new_value, {new_grad1, new_grad2}} =
           Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), marks)
@@ -627,13 +603,15 @@ defmodule Nx.Defn.RecomputeTest do
         Nx.Testing.assert_all_close(new_grad1, grad1)
         Nx.Testing.assert_all_close(new_grad2, grad2)
 
-        # The value and the gradient of each of the two weights.
+        # The value and the gradient of each of the two weights. Marking
+        # one alone marks fewer.
         assert count.(marks, ":early") == count.(base, ":early") + 3
+        assert count.(base ++ [mark_value: true], ":early") == count.(base, ":early") + 1
         assert count.(marks, "barrier") == count.(base, "barrier")
       end
     end
 
-    test "marks with :auto only for a compiler that acts on marks", %{x: x, w1: w1, w2: w2} do
+    test "marks only for a compiler that acts on marks, unless told", %{x: x, w1: w1, w2: w2} do
       defmodule ActsOnMarks do
         def __early__(opts), do: Keyword.get(opts, :act, true)
 
@@ -641,22 +619,20 @@ defmodule Nx.Defn.RecomputeTest do
           do: Nx.Defn.Debug.__jit__(key, vars, fun, args_list, Keyword.delete(opts, :act))
       end
 
-      marks = fn opts ->
-        fun =
-          &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end,
-            tie_value: :auto,
-            tie_gradients: :auto
-          )
+      marks = fn planner, compiler ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, planner)
 
-        Nx.Defn.jit(fun, opts).({w1, w2})
+        Nx.Defn.jit(fun, compiler).({w1, w2})
         |> inspect(limit: :infinity)
         |> String.split(":early")
         |> length()
       end
 
-      assert marks.(compiler: Nx.Defn.Debug) == 1
-      assert marks.(compiler: ActsOnMarks) == 4
-      assert marks.(compiler: ActsOnMarks, act: false) == 1
+      assert marks.([], compiler: Nx.Defn.Debug) == 1
+      assert marks.([], compiler: ActsOnMarks) == 4
+      assert marks.([], compiler: ActsOnMarks, act: false) == 1
+      assert marks.([mark_value: false, mark_gradients: false], compiler: ActsOnMarks) == 1
+      assert marks.([mark_value: true, mark_gradients: true], compiler: Nx.Defn.Debug) == 4
     end
 
     test "a memory budget makes copies: :auto the default", %{x: x, w1: w1, w2: w2} do
@@ -721,8 +697,8 @@ defmodule Nx.Defn.RecomputeTest do
       [],
       [recompute_price: 0.0],
       [recompute_price: 0.003, whole_recomputations: true, copies: :per_reader],
-      [tie_value: true, tie_gradients: true],
-      [memory_budget: 0, tie_value: true]
+      [mark_value: true, mark_gradients: true],
+      [memory_budget: 0, mark_gradients: true]
     ]
 
     test "matches Nx.Defn.value_and_grad/2 with vectorized variables and inputs",

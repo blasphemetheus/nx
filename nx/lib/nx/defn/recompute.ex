@@ -49,9 +49,9 @@ defmodule Nx.Defn.Recompute do
   # The cuts search/3 starts from when the caller names none.
   @starts [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]]
 
-  # The ways of tying a candidate, the one expected to take the least first.
-  # `:ties` replaces them, such as with marks for a compiler that acts on them.
-  @ties [[tie_value: true, tie_gradients: true], [tie_value: true], []]
+  # What a candidate marks as early, the one expected to take the least
+  # first. Both are marked unless an option says otherwise.
+  @marks [[], [mark_gradients: false], [mark_value: false, mark_gradients: false]]
 
   @doc """
   Computes the value and the gradient of `fun` as `Nx.Defn.value_and_grad/2`
@@ -64,18 +64,18 @@ defmodule Nx.Defn.Recompute do
     Nx.Defn.jit_apply(
       fn var_or_vars ->
         # `:auto` marks when the compiler the function is traced for acts
-        # on marks, and does nothing when it does not.
-        mark = if Nx.Defn.Compiler.early?(), do: :mark, else: false
+        # on marks.
+        mark? = fn key ->
+          case Keyword.get(opts, key, :auto) do
+            :auto -> Nx.Defn.Compiler.early?()
+            mark? -> mark?
+          end
+        end
 
-        opts =
-          Enum.map(opts, fn
-            {key, :auto} when key in [:tie_value, :tie_gradients] -> {key, mark}
-            option -> option
-          end)
-
+        opts = Keyword.put(opts, :mark_gradients, mark?.(:mark_gradients))
         {value, gradients} = trace(var_or_vars, fun)
         gradients = recompute(value, gradients, opts)
-        {if(opts[:tie_value] == :mark, do: early(value), else: value), gradients}
+        {if(mark?.(:mark_value), do: early(value), else: value), gradients}
       end,
       [var_or_vars],
       on_conflict: :reuse
@@ -179,24 +179,23 @@ defmodule Nx.Defn.Recompute do
       needs it, taking the gradient to read the function from its last
       operation to its first. It does not count the gradient's own
       results, so the program takes more than the budget.
-    * `:tie_value` - makes the gradient wait for the value of the function,
-      by a barrier around the first operations of the gradient. A compiler
-      may otherwise compute the value last and hold what it reads until
-      then. Defaults to `false`.
-    * `:tie_gradients` - makes each operation of the gradient wait for the
-      `dot`s that read the same operand and give a smaller result, such as
-      the gradient of the weights of a layer, so that they run first and
-      what they read is released. `:order` only rewrites those `dot`s
-      first, so that a copy they share with a later reader is made for
-      them, and leaves it to the compiler to make the later reader wait,
-      as `release_early: [:products]` of EXLA does. Defaults to `false`.
 
-  Both take `:mark`, which makes nothing wait and marks the value, or the
-  `dot`s, as results to compute early, for a compiler that acts on such
-  marks. With a compiler that orders a program itself and does not act on
-  them, marking the `dot`s takes more memory than leaving them. `:auto`
-  in `value_and_grad/3` is `:mark` when `Nx.Defn.Compiler.early?/0` says
-  the compiler acts on marks, and `false` otherwise.
+  `value_and_grad/3` also takes two options that mark results as ones to
+  compute early, with `early: true` metadata. A compiler that orders a
+  program itself may otherwise leave them for last and hold what they
+  read until then.
+
+    * `:mark_value` - marks the value of the function.
+    * `:mark_gradients` - marks the `dot`s of the gradient with a result
+      smaller than what they read, such as the gradient of the weights of
+      a layer. They are also rewritten before the other readers of what
+      they read, so that a copy they share with a later reader is made
+      for them.
+
+  Both default to `:auto`, which marks when `Nx.Defn.Compiler.early?/0`
+  says the compiler acts on marks. With a compiler that orders a program
+  itself and does not act on them, `mark_gradients: true` takes more
+  memory than `false`.
 
   """
   def plan(value, gradients, opts \\ []) do
@@ -226,10 +225,10 @@ defmodule Nx.Defn.Recompute do
   estimate of its plan, from the lowest estimate to the highest.
 
   The estimate of `:memory_budget` does not see what a compiler merges nor
-  the order it runs operations in, and which copies and which ties take
+  the order it runs operations in, and which copies and which marks take
   the least memory differs from one function and one compiler to the
   next. This lists the plans the budget goes through on its way down,
-  with each choice of copies and of ties. `search/3` compiles them and
+  with each choice of copies and of marks. `search/3` compiles them and
   keeps the best.
 
   `value` and `gradients` are as in `plan/3`. `opts` are options of `plan/3`
@@ -243,7 +242,6 @@ defmodule Nx.Defn.Recompute do
   # before it, and the last of them whatever it is under. A budget equal
   # to one of them stops there.
   defp levels(value, gradients, opts) do
-    {ties, opts} = Keyword.pop(opts, :ties, @ties)
     [first | rest] = cut(value, gradients, opts ++ [memory_budget: 0]).budget_stops
     lowest = List.last([first | rest])
 
@@ -257,8 +255,8 @@ defmodule Nx.Defn.Recompute do
 
     for stop <- stops do
       for copies <- [:auto, :shared],
-          ties <- ties,
-          do: {opts ++ [memory_budget: stop, copies: copies] ++ ties, stop}
+          marks <- @marks,
+          do: {opts ++ [memory_budget: stop, copies: copies] ++ marks, stop}
     end
   end
 
@@ -317,8 +315,8 @@ defmodule Nx.Defn.Recompute do
 
   Without `:time`, the fastest of the candidates that fit a budget is taken
   to be the one that computes the least again, by the count of `plan/3`,
-  and of those the one with the gradients left untied, which has cost time
-  wherever it was measured.
+  then the one that takes the least memory, then one that leaves the
+  gradients unmarked.
 
   Returns a map with the `:options` to pass to `value_and_grad/3`, the
   `:memory` and the `:time` measured for them, and `:measured`, a list of
@@ -413,8 +411,8 @@ defmodule Nx.Defn.Recompute do
       |> Enum.filter(&(elem(&1, 2) <= fits))
       |> Enum.min_by(fn
         {options, _estimate, memory, nil} ->
-          tied = if options[:tie_gradients], do: 1, else: 0
-          {plan(value, gradients, options).again_work, memory, tied}
+          marked = if options[:mark_gradients] == false, do: 0, else: 1
+          {plan(value, gradients, options).again_work, memory, marked}
 
         {_options, _estimate, memory, time} ->
           {time, memory}
@@ -425,8 +423,8 @@ defmodule Nx.Defn.Recompute do
 
   # Measures one group of candidates after another, from the highest
   # estimate, until one fits the budget. The first two of a group are
-  # measured first, those with per-reader copies and the value tied, with
-  # and without the gradients tied: one of the two takes the least memory
+  # measured first, those with per-reader copies and the value marked, with
+  # and without the gradients marked: one of the two takes the least memory
   # of its group on every function measured so far. When one fits, the rest
   # of the group is measured for the fastest. When neither does, they say
   # by how much the estimate is under what is measured, and the groups that
@@ -861,10 +859,8 @@ defmodule Nx.Defn.Recompute do
 
     plan =
       Map.merge(plan, %{
-        value: value,
         tangent_users: tangent_users,
-        tie_value: Keyword.get(opts, :tie_value, false),
-        tie_gradients: Keyword.get(opts, :tie_gradients, false)
+        mark_gradients: Keyword.get(opts, :mark_gradients, false)
       })
 
     {gradients, _acc} =
@@ -884,47 +880,36 @@ defmodule Nx.Defn.Recompute do
        do: {%{node | data: Map.fetch!(rewritten, id)}, acc}
 
   defp rewrite(%T{data: %Expr{id: id}} = node, plan, acc) do
-    # With `tie_gradients: :mark` the planner makes nothing wait. It says
-    # which results release what they read, and the compiler orders them.
-    mark? = plan.tie_gradients == :mark and releases?(node, plan)
+    # The planner makes nothing wait. It says which results release what
+    # they read, and the compiler orders them.
+    mark? = plan.mark_gradients and releases?(node, plan)
 
     {in_tangent, others} =
       node |> operand_nodes() |> Enum.split_with(&is_map_key(plan.tangent, &1.data.id))
 
     {new_in_tangent, acc} = Enum.map_reduce(in_tangent, acc, &rewrite(&1, plan, &2))
 
-    # With :tie_gradients, an operand also read by a `dot` whose result is
-    # smaller than it, such as the gradient of the weights of a layer, is
-    # read through a barrier with that result. The `dot` then runs before
-    # this operation and what it reads can be released.
-    {new_in_tangent, {rewritten, shared}} =
-      if plan.tie_gradients != false and not releases?(node, plan) do
-        in_tangent
-        |> Enum.zip(new_in_tangent)
-        |> Enum.map_reduce(acc, fn {operand, new_operand}, acc ->
-          others =
-            plan.tangent_users
-            |> Map.get(operand.data.id, [])
-            |> Enum.filter(&(&1.data.id != id and releases?(&1, plan)))
-            |> Enum.filter(fn other ->
-              other
-              |> operand_nodes()
-              |> Enum.filter(&is_map_key(plan.tangent, &1.data.id))
-              |> Enum.all?(&(&1.data.id == operand.data.id))
-            end)
-
-          {new_others, acc} = Enum.map_reduce(others, acc, &rewrite(&1, plan, &2))
-
-          # The products are rewritten first either way, so that the copies
-          # they share with later readers are made for them. With nothing
-          # to wait for there is no barrier: one would put the operand in
-          # memory by itself. `:order` leaves the barrier to the compiler.
-          if new_others == [] or plan.tie_gradients in [:order, :mark],
-            do: {new_operand, acc},
-            else: {(new_others ++ [new_operand]) |> barrier() |> List.last(), acc}
+    # A `dot` that reads an operand of this operation and gives a smaller
+    # result, such as the gradient of the weights of a layer, is rewritten
+    # before this operation, so that the copies the two share are made for
+    # the `dot`. Made for this operation, they would wait for it, and the
+    # `dot` could not run before it.
+    {rewritten, shared} =
+      if plan.mark_gradients and not releases?(node, plan) do
+        Enum.reduce(in_tangent, acc, fn operand, acc ->
+          plan.tangent_users
+          |> Map.get(operand.data.id, [])
+          |> Enum.filter(&(&1.data.id != id and releases?(&1, plan)))
+          |> Enum.filter(fn other ->
+            other
+            |> operand_nodes()
+            |> Enum.filter(&is_map_key(plan.tangent, &1.data.id))
+            |> Enum.all?(&(&1.data.id == operand.data.id))
+          end)
+          |> Enum.reduce(acc, fn other, acc -> other |> rewrite(plan, acc) |> elem(1) end)
         end)
       else
-        {new_in_tangent, acc}
+        acc
       end
 
     # With one copy per reader, an operation starts from no copies and
@@ -970,16 +955,6 @@ defmodule Nx.Defn.Recompute do
       end
 
     node = replace_operands(node, Enum.zip(in_tangent ++ others, new_in_tangent ++ new_others))
-
-    # With :tie_value, the first operations of the gradient, which read
-    # only the seed, are read through a barrier with the value of the
-    # function. The value is then computed before the gradient goes on.
-    node =
-      if plan.tie_value == true and in_tangent != [] and Enum.all?(in_tangent, &constant?/1) and
-           not constant?(node),
-         do: [plan.value, node] |> barrier() |> List.last(),
-         else: node
-
     node = if mark?, do: early(node), else: node
 
     {node, {Map.put(rewritten, id, node.data), copies}}

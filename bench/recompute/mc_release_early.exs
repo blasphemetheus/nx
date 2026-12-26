@@ -1,5 +1,5 @@
-# The ties made by EXLA (`release_early:`) against the ties made by the
-# planner, on one model.
+# The kinds of `release_early:` of EXLA on the plain gradient and on the
+# plan the search finds, with and without the planner's marks, on one model.
 # Usage: mix run mc_release_early.exs MODEL LAYERS WIDTH BATCH
 # Env: BENCH_CLIENT (host|cuda)
 Code.require_file("mc_models.exs", __DIR__)
@@ -51,8 +51,8 @@ scale = flat.(plain_grads) |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()
 
 releases = [
   {"none", false},
+  {"marks", [:marks]},
   {"products", [:products]},
-  {"reductions", [:reductions]},
   {"outputs", [:outputs]},
   {"products and outputs", [:products, :outputs]}
 ]
@@ -70,12 +70,12 @@ end
 
 report.("plain", plain)
 
-# The plan the search found with the planner's ties, then the same plan
-# without them, for EXLA to tie.
+# The plan the search found with the planner's marks, then the same plan
+# without them, for EXLA to find what to compute early by itself.
 {value, gradients} = Nx.Defn.debug_expr(fn p, x -> Nx.Defn.Recompute.trace(p, &loss.(&1, x)) end).(params, x)
-found = Nx.Defn.Recompute.search(value, gradients, measure: &memory.(recomputed.(&1), false))
-untied = Keyword.drop(found.options, [:tie_value, :tie_gradients])
+found = Nx.Defn.Recompute.search(value, gradients, measure: &memory.(recomputed.(&1), [:marks]))
+unmarked = Keyword.merge(found.options, mark_value: false, mark_gradients: false)
 
 IO.puts("search: #{inspect(Keyword.drop(found.options, [:memory_budget]))}")
-report.("search, planner's ties", recomputed.(found.options))
-report.("search, no ties", recomputed.(untied))
+report.("search, planner's marks", recomputed.(Keyword.merge(found.options, mark_value: true, mark_gradients: true)))
+report.("search, no marks", recomputed.(unmarked))

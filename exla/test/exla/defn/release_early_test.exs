@@ -39,7 +39,7 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
     tensor
   end
 
-  @kinds [true, [:products], [:reductions], [:outputs], [:products, :reductions, :outputs]]
+  @kinds [true, [:products], [:outputs], [:products, :outputs]]
 
   describe "apply/2" do
     test "makes the other readers of what a small product reads wait for it" do
@@ -50,18 +50,6 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
 
       assert ReleaseEarly.count(expr) == 0
       assert ReleaseEarly.count(ReleaseEarly.apply(expr, [:products])) > 0
-    end
-
-    test "makes the other readers of what a reduction starts from wait for it" do
-      w = random({8, 8}, 1)
-      x = random({64, 8}, 2)
-
-      # The gradient of the sine reads the product, which the sum starts from.
-      gradient = fn w, x -> Nx.Defn.value_and_grad(w, &Nx.sum(Nx.sin(Nx.dot(x, &1)))) end
-      expr = Nx.Defn.debug_expr(gradient).(w, x)
-
-      assert ReleaseEarly.count(expr) == 0
-      assert ReleaseEarly.count(ReleaseEarly.apply(expr, [:reductions])) > 0
     end
 
     test "makes an operation that reads the same view as a small product wait for it" do
@@ -99,7 +87,7 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
     test "returns the expression as it is when nothing is smaller than what it reads" do
       a = random({8, 8}, 3)
       expr = Nx.Defn.debug_expr(fn a, b -> Nx.tanh(Nx.dot(a, b)) end).(a, a)
-      assert ReleaseEarly.apply(expr, [:products, :reductions]) == expr
+      assert ReleaseEarly.apply(expr, [:products, :outputs]) == expr
     end
   end
 

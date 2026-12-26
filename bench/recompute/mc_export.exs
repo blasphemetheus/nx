@@ -1,5 +1,8 @@
 # Writes the program of the dense GELU gradient as text, plain and with the
-# plan the search finds on CUDA with both ties, the value tie, and no tie.
+# plan the search finds on CUDA with the value and the gradients of the
+# weights marked as early, the value alone, and neither. EXLA ties what is
+# marked. The programs behind the two reports to XLA were written when the
+# planner made the ties itself, and are in `jax/`.
 # Usage: mix run mc_export.exs OUTDIR
 Code.require_file("mc_models.exs", __DIR__)
 
@@ -21,11 +24,11 @@ plan = [memory_budget: budget, copies: :auto]
 
 programs = [
   plain: fn p, x -> Nx.Defn.value_and_grad(p, &loss.(&1, x)) end,
-  untied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan) end,
-  value_tied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [tie_value: true]) end,
-  both_tied: fn p, x ->
-    Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [tie_value: true, tie_gradients: true])
-  end
+  untied: fn p, x ->
+    Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [mark_value: false, mark_gradients: false])
+  end,
+  value_tied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan ++ [mark_gradients: false]) end,
+  both_tied: fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), plan) end
 ]
 
 for {name, gradient} <- programs do

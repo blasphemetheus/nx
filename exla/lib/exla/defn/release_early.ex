@@ -36,9 +36,10 @@ defmodule EXLA.Defn.ReleaseEarly do
   Rewrites `expr` so that small results are computed before the other
   readers of what they are computed from.
 
-  `kinds` is a list with `:products`, for `dot` and `conv`, `:reductions`,
-  and `:outputs`, which makes what a small output of the program does not
-  need wait for that output.
+  `kinds` is a list with `:marks`, for the results marked with `early: true`
+  metadata, `:products`, for every `dot` and `conv`, and `:outputs`, which
+  makes what a small output of the program does not need wait for that
+  output.
   """
   def apply(expr, kinds) do
     nodes = Composite.reduce(expr, %{}, &collect/2)
@@ -64,7 +65,8 @@ defmodule EXLA.Defn.ReleaseEarly do
     # What each small result releases, by the id of what is released.
     releases =
       for {id, node} <- Enum.sort_by(nodes, &elem(&1, 0)),
-          releasing?(node, kinds) or (node.data.op in [:dot, :conv] and is_map_key(marked, id)),
+          node.data.op in [:dot, :conv],
+          :products in kinds or is_map_key(marked, id),
           source <- sources(node),
           bytes(source) > bytes(node),
           reduce: %{} do
@@ -134,17 +136,10 @@ defmodule EXLA.Defn.ReleaseEarly do
 
   defp waits_for?(_reader, _small), do: true
 
-  defp releasing?(%T{data: %Expr{op: op}}, kinds) when op in [:dot, :conv],
-    do: :products in kinds
-
-  defp releasing?(%T{data: %Expr{op: op}}, kinds) when op in @reductions,
-    do: :reductions in kinds
-
-  defp releasing?(_node, _kinds), do: false
-
   # What an operation holds in memory until it runs. A product reads its
-  # operands as they are. A reduction is merged with the element-wise
-  # operations before it, so it holds what those start from.
+  # operands as they are. An element-wise operation or a reduction is
+  # merged with the element-wise operations before it, so it holds what
+  # those start from.
   defp sources(%T{data: %Expr{op: op}} = node) when op in [:dot, :conv] do
     node |> operands() |> Enum.flat_map(&through_views/1) |> Enum.uniq_by(& &1.data.id)
   end

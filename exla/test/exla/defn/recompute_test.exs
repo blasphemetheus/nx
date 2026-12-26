@@ -68,8 +68,8 @@ defmodule EXLA.Defn.RecomputeTest do
     [recompute_price: 0],
     [copies: :per_reader],
     [memory_budget: 0],
-    [memory_budget: 0, copies: :shared, tie_value: true],
-    [memory_budget: 0, tie_value: true, tie_gradients: true]
+    [memory_budget: 0, copies: :shared, mark_gradients: false],
+    [memory_budget: 0, mark_value: false, mark_gradients: false]
   ]
 
   describe "value_and_grad/3" do
@@ -169,7 +169,7 @@ defmodule EXLA.Defn.RecomputeTest do
     test "orders the results the planner marks, unless told not to" do
       w = random({4, 8, 8}, 1)
       x = random({64, 8}, 2)
-      options = [memory_budget: 0, tie_value: :mark, tie_gradients: :mark]
+      options = [memory_budget: 0, mark_value: true, mark_gradients: true]
       gradient = fn w, x -> Recompute.value_and_grad(w, &layers(&1, x), options) end
 
       barriers = fn options ->
@@ -196,11 +196,12 @@ defmodule EXLA.Defn.RecomputeTest do
         |> length()
       end
 
-      auto = [tie_value: :auto, tie_gradients: :auto]
-      marks = [tie_value: :mark, tie_gradients: :mark]
+      marks = [mark_value: true, mark_gradients: true]
+      none = [mark_value: false, mark_gradients: false]
 
-      assert barriers.(auto, []) == barriers.(marks, [])
-      assert barriers.(auto, release_early: false) == barriers.([], release_early: false)
+      assert barriers.([], []) == barriers.(marks, [])
+      assert barriers.([], []) > barriers.(none, [])
+      assert barriers.([], release_early: false) == barriers.(none, release_early: false)
     end
   end
 

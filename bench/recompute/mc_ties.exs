@@ -1,5 +1,5 @@
-# The ways of tying the plan the search finds: the planner's ties, and the
-# planner only ordering its rewrite while EXLA ties (`release_early:`).
+# The plan the search finds with each choice of what the planner marks as
+# early, and with EXLA acting on the marks or not (`release_early:`).
 # Usage: mix run mc_ties.exs MODEL LAYERS WIDTH BATCH
 # Env: BENCH_CLIENT (host|cuda)
 Code.require_file("mc_models.exs", __DIR__)
@@ -51,29 +51,22 @@ scale = flat.(plain_grads) |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()
 IO.puts("plain: #{mb.(memory.(plain, false))} MB, #{plain_ms} ms")
 
 {value, gradients} = Nx.Defn.debug_expr(fn p, x -> Nx.Defn.Recompute.trace(p, &loss.(&1, x)) end).(params, x)
-found = Nx.Defn.Recompute.search(value, gradients, measure: &memory.(recomputed.(&1), false))
-base = Keyword.drop(found.options, [:tie_value, :tie_gradients])
+found = Nx.Defn.Recompute.search(value, gradients, measure: &memory.(recomputed.(&1), [:marks]))
+base = Keyword.drop(found.options, [:mark_value, :mark_gradients])
 IO.puts("search: #{inspect(Keyword.drop(found.options, [:memory_budget]))}, #{mb.(found.memory)} MB")
 
+none = [mark_value: false, mark_gradients: false]
+both = [mark_value: true, mark_gradients: true]
+
 rows = [
-  {"no ties", [], false},
-  {"planner value", [tie_value: true], false},
-  {"planner gradients", [tie_gradients: true], false},
-  {"planner gradients and value", [tie_gradients: true, tie_value: true], false},
-  {"exla products", [], [:products]},
-  {"planner order, exla products", [tie_gradients: :order], [:products]},
-  {"planner order and value, exla products", [tie_gradients: :order, tie_value: true], [:products]},
-  {"planner order", [tie_gradients: :order], false},
-  {"planner order, exla outputs", [tie_gradients: :order], [:outputs]},
-  {"planner order, exla products and outputs", [tie_gradients: :order], [:products, :outputs]},
-  {"exla products and outputs", [], [:products, :outputs]},
-  {"planner marks gradients, exla not acting", [tie_gradients: :mark], false},
-  {"planner marks gradients", [tie_gradients: :mark], [:marks]},
-  {"planner marks value", [tie_value: :mark], [:marks]},
-  {"planner marks gradients and value", [tie_gradients: :mark, tie_value: :mark], [:marks]},
-  {"planner marks gradients, ties value", [tie_gradients: :mark, tie_value: true], [:marks]},
-  {"planner asks the compiler", [tie_gradients: :auto, tie_value: :auto], [:marks]},
-  {"planner asks the compiler, exla not acting", [tie_gradients: :auto, tie_value: :auto], false}
+  {"no marks", none, [:marks]},
+  {"value marked", [mark_value: true, mark_gradients: false], [:marks]},
+  {"gradients marked", [mark_value: false, mark_gradients: true], [:marks]},
+  {"both marked", both, [:marks]},
+  {"both marked, exla not acting", both, false},
+  {"planner asks the compiler", [], [:marks]},
+  {"planner asks the compiler, exla not acting", [], false},
+  {"no marks, exla products and outputs", none, [:products, :outputs]}
 ]
 
 for {name, options, release} <- rows do
