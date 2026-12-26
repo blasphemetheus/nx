@@ -86,14 +86,20 @@ defmodule EXLA.Defn.ReleaseEarly do
 
     output_ties = output_ties(Enum.uniq_by(values, & &1.data.id), nodes, readers)
 
+    scopes = Composite.reduce(expr, %{}, &scopes(&1, :outside, Tree.scope_ids(expr), &2))
+
     # A reader waits for a small result unless that result depends on it,
-    # directly or through the readers made to wait so far.
+    # directly or through the readers made to wait so far. The two are in
+    # the same clause of a `cond`, or both outside of one: a reader made to
+    # wait for a result of a clause would have that clause computed outside
+    # of its `cond`, whether it is taken or not.
     {ties, _waits} =
       for {reader, source_id, small} <- output_ties ++ product_ties, reduce: {%{}, %{}} do
         {ties, waits} ->
           {first, waits} =
             Enum.reduce(small, {[], waits}, fn result, {first, waits} ->
-              if depends?(result, reader.data.id, waits, %{}) |> elem(0) do
+              if scopes[result.data.id] != scopes[reader.data.id] or
+                   depends?(result, reader.data.id, waits, %{}) |> elem(0) do
                 {first, waits}
               else
                 waits = Map.update(waits, reader.data.id, [result], &[result | &1])
@@ -113,6 +119,33 @@ defmodule EXLA.Defn.ReleaseEarly do
     else
       {expr, _rewritten} = Composite.traverse(expr, %{}, &rewrite(&1, ties, &2))
       expr
+    end
+  end
+
+  # The clause of a `cond` each node is computed in, by id, or `:outside`
+  # for a node that something outside of the clause reads too.
+  defp scopes(%T{data: %Expr{id: id}}, _scope, _outside, scopes) when is_map_key(scopes, id),
+    do: scopes
+
+  defp scopes(%T{data: %Expr{id: id, op: op, args: args}} = node, scope, outside, scopes) do
+    scope = if is_map_key(outside, id), do: :outside, else: scope
+    scopes = Map.put(scopes, id, scope)
+
+    case {op, args} do
+      {:cond, [clauses, last]} ->
+        [{true, last} | clauses]
+        |> Enum.with_index()
+        |> Enum.reduce(scopes, fn {{condition, body}, index}, scopes ->
+          scopes =
+            if is_struct(condition, T),
+              do: scopes(condition, scope, outside, scopes),
+              else: scopes
+
+          Composite.reduce(body, scopes, &scopes(&1, {id, index}, outside, &2))
+        end)
+
+      _ ->
+        Enum.reduce(operands(node), scopes, &scopes(&1, scope, outside, &2))
     end
   end
 

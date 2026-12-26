@@ -215,6 +215,30 @@ defmodule Nx.Defn.RecomputeTest do
     end)
   end
 
+  defn layers_in_cond(w, x, flag) do
+    hidden =
+      if flag > 0,
+        do: Nx.tanh(Nx.dot(Nx.tanh(Nx.dot(x, w[0])), w[1])),
+        else: Nx.tanh(Nx.dot(Nx.tanh(Nx.dot(x * 2, w[0])), w[1]))
+
+    Nx.sum(hidden)
+  end
+
+  # The nodes under `expr` by id, those of the clauses of a `cond` included.
+  defp node_ids(%Nx.Tensor{data: %Nx.Defn.Expr{id: id}} = expr, ids) do
+    if is_map_key(ids, id) do
+      ids
+    else
+      {_args, ids} =
+        Nx.Defn.Tree.apply_args(expr, :scope, Map.put(ids, id, expr), fn
+          %Nx.Tensor{data: %Nx.Defn.Expr{}} = arg, ids -> {arg, node_ids(arg, ids)}
+          arg, ids -> {arg, ids}
+        end)
+
+      ids
+    end
+  end
+
   defn six_layers(x, w) do
     value_and_grad(w, fn w ->
       x
@@ -579,6 +603,55 @@ defmodule Nx.Defn.RecomputeTest do
       assert [{%Nx.Tensor{}, {%Nx.Tensor{}, %Nx.Tensor{}}}, _, _, _] = traced
       assert {{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} = List.last(traced)
       assert Recompute.traced() == []
+    end
+
+    test "computes again in a clause of the gradient what a clause of a cond computes" do
+      x = Nx.iota({64, 4}, type: :f32) |> Nx.divide(100)
+      w = Nx.iota({2, 4, 4}, type: :f32) |> Nx.divide(100)
+      step = fn w, x, flag -> Nx.Defn.value_and_grad(w, &layers_in_cond(&1, x, flag)) end
+
+      # How many results of the clauses of the function the gradient reads.
+      read_from_clauses = fn options ->
+        {value, grad} =
+          Nx.Defn.jit(step, [compiler: Nx.Defn.Debug] ++ options).(w, x, Nx.tensor(1))
+
+        outside = Nx.Defn.Tree.scope_ids(value)
+        read = node_ids(grad, %{})
+
+        value
+        |> node_ids(%{})
+        |> Enum.count(fn {id, node} ->
+          node.data.op in [:dot, :tanh, :multiply] and !outside[id] and is_map_key(read, id)
+        end)
+      end
+
+      # A result both read has to be computed before the two `cond`s,
+      # together with the clause that is not taken.
+      assert read_from_clauses.([]) > 0
+      assert read_from_clauses.(recompute: true) == 0
+      assert read_from_clauses.(recompute: [memory_budget: 0]) == 0
+      assert read_from_clauses.(recompute: [recompute_price: 1.0e9]) == 0
+
+      # The condition of the gradient does not wait for its clauses.
+      {_value, %Nx.Tensor{data: %Nx.Defn.Expr{op: :cond, args: [[{condition, _}], _]}} = grad} =
+        Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: [memory_budget: 0]).(
+          w,
+          x,
+          Nx.tensor(1)
+        )
+
+      assert map_size(node_ids(condition, %{})) < 6
+      assert map_size(node_ids(grad, %{})) > 40
+
+      for flag <- [Nx.tensor(1), Nx.tensor(-1)] do
+        {value, grad} = Nx.Defn.jit(step).(w, x, flag)
+
+        for options <- [[recompute: true], [recompute: [memory_budget: 0]]] do
+          {new_value, new_grad} = Nx.Defn.jit(step, options).(w, x, flag)
+          Nx.Testing.assert_all_close(new_value, value)
+          Nx.Testing.assert_all_close(new_grad, grad)
+        end
+      end
     end
 
     test "matches when everything the gradient reads is computed again" do

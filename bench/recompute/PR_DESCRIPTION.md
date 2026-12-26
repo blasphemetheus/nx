@@ -19,7 +19,7 @@ In PyTorch the same cut saves memory and often time, because it reduces what cro
 
 * One program instead of a forward and a backward function, so "saved" is enforced with barrier nodes.
 * A result that is not an input costs its size once. The goal here is memory held, not memory moved.
-* `while`, `cond`, blocks and `fun` are opaque and never computed again.
+* `while`, blocks and `fun` are opaque and never computed again. What a clause of a `cond` computes is always computed again, in the clause of the gradient that reads it (see "`cond` and `while`").
 * The heuristics of the PyTorch partitioner (the bans on what the backward pass materializes and on reductions, recomputing views, the distance weight) were ported, measured and removed. None helped on these models.
 
 ## Options
@@ -34,7 +34,7 @@ In PyTorch the same cut saves memory and often time, because it reduces what cro
 Which combination takes the least memory differs from one function and one compiler to the next, and the planner's estimate does not tell them apart: on dense + GELU on CUDA, eight plans with the same estimate of 541 MB measure from 696 to 1237 MB. So the choice is measured:
 
 * `candidates/3` lists plans worth measuring.
-* `search/3` calls a `:measure` function given by the caller on up to eight of them and keeps the best. With EXLA the function compiles the gradient and reads `EXLA.Executable.memory_stats/1`, which does not run it. `Nx.Defn.Recompute` knows nothing of a compiler.
+* `search/3` calls a `:measure` function given by the caller on four to six of them and keeps the best. With EXLA the function compiles the gradient and reads `EXLA.Executable.memory_stats/1`, which does not run it. `Nx.Defn.Recompute` knows nothing of a compiler.
 * With a `:memory_budget` the search keeps the candidate that fits and computes the least again. An optional `:time` function is called only on the candidates the memory leaves to choose from.
 
 ## Measurements
@@ -54,9 +54,11 @@ Each column's time is against the plain time of its own run, which varies by a f
 
 * The search without a budget leaves between 19% and 57% of the plain memory. On CUDA it costs 5 to 11 ms. On the host it is within 3 ms of plain on the encoder, 8 ms faster on dense + GELU and 10 ms slower on dense + ReLU.
 * Without options the planner saves little on dense + ReLU on CUDA (1212.2 MB against 1224.7 MB). The plan that takes 692.1 MB there is one the search finds.
-* Under a budget of 60% of plain, the 12 searches of `mc_run66.sh` (six cases, with a time function and without) returned a gradient that fits. Without a time function the gradient found is within 7 ms of the one found with it, and the search takes 0.7 to 4.9 s on the host where the timed one takes 8 to 22 s. Among the plans that fit it takes the one that computes the least again, then the least memory.
+* Under a budget of 60% of plain, the 12 searches of `mc_run66.sh` (six cases, with a time function and without) returned a gradient that fits. Without a time function the gradient found is within 10 ms of the one found with it, and the search measures 2 to 4 candidates (0.2 to 1.8 s on the host, 1.6 to 9.7 s on CUDA) where the timed one measures 10 to 15 (8 to 22 s on the host, 16 to 73 s on CUDA). Among the plans that fit it takes the one that computes the least again, then the least memory.
 * The search starts from three cuts: the default, a `:recompute_price` of 0.003, and that price with `:whole_recomputations`. Against the default alone (`STARTS=one`) it changes 7 of the 18 searches, none for the worse. Without a budget the CUDA encoder goes from 338.7 to 297.8 MB and the host encoder from 137.1 to 123.9 MB. Under a budget with a time function the host encoder goes from 343.4 MB at 155 ms to 190.0 MB at 147 ms.
-* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8. Without a budget it takes 0.7 to 3.5 s on the host, 9 s on the dense models on CUDA and 28 s on the CUDA encoder.
+* A search costs the compiler's time for each candidate. Without a budget it measures 4 to 6 and takes 0.3 to 2.3 s on the host, 3.5 s on the dense models on CUDA and 14 s on the CUDA encoder.
+* What the search measures comes from measuring everything once: every candidate of the three starts on the six cases, 850 compilations (`ALL=500` in `mc_search.exs`). The candidate with the default copies and marks took the least of its estimate in all 18 lists, and the lowest estimate was the least measured in 15, the other three being the CUDA encoder, one to four estimates up. What is measured is the estimate plus a number of bytes that is nearly fixed for one model and client (46 MB on host dense + GELU, 13 MB on host dense + ReLU, 105 to 109 MB on CUDA dense, 54 to 88 MB on the host encoder). So the search measures one candidate for each estimate, stops after two that take no less, corrects the estimate under a budget by bytes, and measures the other copies and marks only when it has a time to choose by. It finds what the earlier search found on 14 of the 18 searches of `mc_run61.sh` and `mc_run66.sh`, the six without a budget among them, with a third to a half of the compilations. The four that differ are under a budget on CUDA, and all fit it: the encoder at 725.8 MB where it was 674.5 MB without a time and 721.4 MB where it was 746.6 MB with one, dense + GELU at 1216.3 MB where it was 1212.2 MB without a time, dense + ReLU at 696.3 MB where it was 692.1 MB with one.
+* The bytes the estimate leaves out are multiples of the sizes of the weights (33.5 MB for all of them, 4.2 MB for one layer): the gradients of the layers and the padding that places each among the weights of all. How much of that a compiler puts in memory is its choice, and it is the same for every candidate of a model.
 * Gradients against plain: within 4e-7 relative on the host; on CUDA identical on the dense models and 9e-6 relative on the encoder at the default precision.
 
 ## Two findings in XLA
@@ -123,14 +125,34 @@ A step of gradient descent written with `Nx.Defn.value_and_grad/2` (`mc_step.exs
 
 | | plain | `recompute: true` | `search/3` | search takes |
 | --- | --- | --- | --- | --- |
-| CUDA dense + GELU | 2030.0 MB, 64 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms | 9.0 s |
-| CUDA encoder | 1330.6 MB, 44 ms | 915.4 MB, 46 ms | 297.8 MB, 55 ms | 27.3 s |
-| host dense + GELU | 432.0 MB, 119 ms | 213.9 MB, 113 ms | 121.6 MB, 109 ms | 0.7 s |
-| host encoder | 641.1 MB, 148 ms | 373.0 MB, 163 ms | 123.9 MB, 148 ms | 2.6 s |
+| CUDA dense + GELU | 2030.0 MB, 64 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms | 3.5 s |
+| CUDA encoder | 1330.6 MB, 44 ms | 915.4 MB, 46 ms | 297.8 MB, 55 ms | 13.6 s |
+| host dense + GELU | 432.0 MB, 121 ms | 213.9 MB, 116 ms | 121.6 MB, 119 ms | 0.3 s |
+| host encoder | 641.1 MB, 149 ms | 373.0 MB, 164 ms | 123.9 MB, 147 ms | 1.6 s |
 
 The memory is what the separate function gives. A second search of the same step returns at once.
 
-Not done for it: the candidates are listed for one gradient of the function, the last one traced, and the options found are applied to all of them. The search passes its traced gradients through the process dictionary. `EXLA.jit(step, recompute: :search)` would need the arguments before it compiles, which `jit` has only when the function is called.
+A function that takes several gradients is searched one gradient after the other, in the order they start, each with the options found for those before it. The result is `recompute: {:each, options}` with one list for each gradient.
+
+Not done for it: the search passes its traced gradients through the process dictionary. `EXLA.jit(step, recompute: :search)` would need the arguments before it compiles, which `jit` has only when the function is called.
+
+## `cond` and `while`
+
+`mc_scoped.exs` puts the eight dense + GELU layers in each of the two clauses of a `cond`, and in the body of a `while` that runs eight times.
+
+| | plain | `recompute: true` | `recompute: [memory_budget: 0]` |
+| --- | --- | --- | --- |
+| CUDA, no `cond` | 2030.0 MB, 63 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms |
+| CUDA, in a `cond` | 8871.0 MB, 79 ms | 2046.8 MB, 74 ms | 1216.3 MB, 77 ms |
+| CUDA, in a `while` | 591.4 MB, 308 ms | 591.4 MB, 309 ms | 591.4 MB, 308 ms |
+| host, no `cond` | 432.0 MB, 122 ms | 213.9 MB, 114 ms | 121.6 MB, 117 ms |
+| host, in a `cond` | 1132.5 MB, 200 ms | 402.7 MB, 144 ms | 142.6 MB, 135 ms |
+| host, in a `while` | 138.4 MB, 542 ms | 121.6 MB, 550 ms | 121.6 MB, 551 ms |
+
+* The plain gradient of a `cond` reads, in each clause of its own `cond`, what the matching clause of the function computed. EXLA computes a result that two `cond`s read before both, so the layers of both clauses run whichever is taken, and their results are held: 16 of the 46 products of the program are outside of an `if`, and it takes 4.4 times the memory of the same layers without a `cond`.
+* The planner already saw into the clauses, and it made this worse in time (147 ms where plain takes 79 ms on CUDA): the copy of the condition waited for the clauses of the gradient, which then ran outside of the `if` as well, and the marks made EXLA tie results of a clause to results outside of it. Two rules fix it. The planner computes again whatever a clause computes, and makes no copy of a condition wait for the clauses. EXLA makes a reader wait only for a result of its own clause.
+* With them every product is inside an `if`, only the clause taken runs, and the gradient takes less memory and less time than plain on both clients.
+* A `while` has nothing to gain in memory. Its gradient already computes each state again from the first one, which is why it takes five times as long as the same layers without a loop. Keeping some of the states to save that time is a different change, in the rule of the gradient of `while`, and is not tried here.
 
 ## Two programs in place of one
 
@@ -151,9 +173,8 @@ Two programs take more than one in the four cases. What is kept is an argument o
 
 ## Not done
 
-* Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures two candidates, both with per-reader copies. A candidate with shared copies, or in a start that measures badly at its lowest estimate, is not reached.
+* Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures one candidate, with the default copies and marks. A candidate with shared copies or without marks, or in a start that measures badly at its lowest estimate, is not reached. None of those took the least on the three models here.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
-* The three starts cost more measurements on the dense models for the same result in five of six searches.
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient. A fix for main is proposed separately.
 * No case here runs out of memory without the planner and fits with it, which is the use it is for.
 * Three models is a small sample, and none has separate weights per layer.
@@ -162,6 +183,6 @@ Two programs take more than one in the four cases. What is kept is an argument o
 
 ## Tests
 
-44 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 6 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients.
+45 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with a `cond`, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 7 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients, one of which checks that no product of a planned `cond` is compiled outside of its `if`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

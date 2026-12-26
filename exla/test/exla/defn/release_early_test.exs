@@ -23,6 +23,10 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
     Nx.sum(Nx.tanh(h))
   end
 
+  defn layers_in_cond(w, x, flag) do
+    if flag > 0, do: layers(w, x), else: layers(w, x * 2)
+  end
+
   defn with_while(w, x) do
     h = Nx.tanh(Nx.dot(x, w[0]))
 
@@ -102,6 +106,49 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
 
         for kinds <- @kinds do
           {new_value, new_grad} = EXLA.jit(gradient, release_early: kinds).(w, x)
+          assert_all_close(new_value, value, rtol: 1.0e-4)
+          assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
+        end
+      end
+    end
+
+    test "leaves the clauses of a cond inside it" do
+      w = random({3, 16, 16}, 8)
+      x = random({32, 16}, 9)
+      gradient = fn w, x, flag -> Nx.Defn.value_and_grad(w, &layers_in_cond(&1, x, flag)) end
+
+      # The products of the program that are not inside an `if`.
+      outside = fn options ->
+        %{mlir_module: text} = EXLA.to_mlir_module(gradient, [w, x, Nx.tensor(1)], options)
+
+        {_depth, at_depth} =
+          text
+          |> String.split("\n")
+          |> Enum.reduce({0, []}, fn line, {depth, at_depth} ->
+            at_depth =
+              Enum.reduce(["stablehlo.if", "stablehlo.dot_general"], at_depth, fn op, at_depth ->
+                if line =~ op, do: [{op, depth} | at_depth], else: at_depth
+              end)
+
+            {depth + length(String.split(line, "{")) - length(String.split(line, "}")), at_depth}
+          end)
+
+        top = for {"stablehlo.if", depth} <- at_depth, reduce: nil, do: (top -> min(top, depth))
+        Enum.count(at_depth, &(&1 == {"stablehlo.dot_general", top}))
+      end
+
+      # The gradient reads what both clauses compute, so they run before the
+      # `cond`. With the plan each clause of the gradient computes its own.
+      assert outside.([]) > 0
+      assert outside.(recompute: true) == 0
+      assert outside.(recompute: [memory_budget: 0]) == 0
+      assert outside.(recompute: true, release_early: [:products, :outputs]) == 0
+
+      for flag <- [Nx.tensor(1), Nx.tensor(-1)] do
+        {value, grad} = EXLA.jit(gradient).(w, x, flag)
+
+        for options <- [[recompute: true], [recompute: [memory_budget: 0]]] do
+          {new_value, new_grad} = EXLA.jit(gradient, options).(w, x, flag)
           assert_all_close(new_value, value, rtol: 1.0e-4)
           assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
         end

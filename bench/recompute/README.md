@@ -27,6 +27,8 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
   * `mc_step.exs MODEL LAYERS WIDTH BATCH` - a step of gradient descent
     written with `Nx.Defn.value_and_grad/2`, compiled with the `:recompute`
     option, and `EXLA.Defn.Recompute.search/3` on it
+  * `mc_scoped.exs` - the dense + GELU layers in the clauses of a `cond`
+    and in the body of a `while`, plain and planned (`BATCH`, default 4096)
   * `mc_split.exs MODEL LAYERS WIDTH BATCH` - the gradient of a dense model
     as a forward and a backward program
   * `mc_run61.sh OUTDIR` - the search without a budget on the six cases;

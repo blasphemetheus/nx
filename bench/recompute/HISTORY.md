@@ -469,6 +469,26 @@ Three things were tried in EXLA on the way and dropped:
 * An `:all_products` kind that made element-wise readers wait as well. A barrier puts what goes through it in memory, and an element-wise reader is otherwise merged with what it reads.
 * Making a reader wait through another operand when the one it shares with a product is a constant. On one plan of the CUDA encoder the marks take 310.4 MB where the planner's ties took 306.2 MB. XLA's list of what is live at the peak showed a broadcast of a constant, 16.8 MB, that a barrier had put in memory from the start of the program. Waiting through another operand removed it and lowered what is live at the peak from 474.0 to 457.2 MB, under the 465.6 MB of the planner's ties, but XLA's allocation stayed at 310.4 MB on that plan and on the six searches. The difference left is how XLA packs the buffers into one allocation.
 
+## Measuring every candidate
+
+`ALL=500` in `mc_search.exs` measures every candidate of a start. Run for the three starts on the six cases it is 850 compilations, and it answers what the search should measure.
+
+* The candidate with the default copies and marks took the least memory of its estimate in all 18 lists. One with shared copies or without marks never did.
+* Among those, the lowest estimate was the least measured in 15 lists. The other three are the CUDA encoder, where the least is one to four estimates up (297.8 MB against 309.3 MB for the lowest estimate of the start that has it).
+* What is measured is the estimate plus a number of bytes that is nearly fixed for one model and client: 46.1 MB on host dense + GELU from the second estimate up, 12.6 MB on host dense + ReLU, 104.9 and 109.0 MB on CUDA, 54 to 88 MB on the host encoder. On the dense models these are multiples of the size of the weights, which is the gradient being put together.
+
+The search before this measured two candidates of each estimate and, under a budget, a whole group of six once one fit, and it corrected the estimate by a ratio. It now measures one of each estimate, stops after two that take no less, measures the rest of a group only with a time function, and corrects by bytes. Without a budget it measures 4 to 6 candidates where it measured 8 to 12.
+
+## `cond` and `while`
+
+The planner had always treated the clauses of a `cond` as ordinary operations, and the first measurement of a model inside one (`mc_scoped.exs`) showed what that did: 1208.0 MB against 8871.0 MB for plain on CUDA, at 147 ms against 79 ms.
+
+* Plain is that large because EXLA computes a result that two `cond`s read before both. The gradient reads the results of the function's clauses, so both clauses of the function run and are held.
+* The plan was that slow because every product had moved out of the `if`s, the gradient of both clauses included. The copy of the condition was made to wait for the operands of the `cond` that depend on the seed, which are its clauses. And with the marks on, EXLA tied readers outside of a clause to products inside of it.
+* Three changes: results computed in a clause are never kept, a copy read by a `cond` waits for nothing, and EXLA ties a reader only to a result of the same clause. All 62 products are then inside an `if`: 1216.3 MB at 77 ms.
+
+A `while` gains nothing: 591.4 MB plain and planned, at 308 ms against 63 ms for the same layers without a loop. The gradient of `while` computes every state again from the first.
+
 ## Not done
 
 * No EXLA test in the suite. EXLA is covered only by the gradient comparison in the benchmark.

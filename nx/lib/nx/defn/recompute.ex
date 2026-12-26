@@ -559,6 +559,20 @@ defmodule Nx.Defn.Recompute do
         {tags, marks} -> {Map.put(tags, inner.data.id, tag), Map.put(marks, id, tag)}
       end
 
+    # A result computed in one clause of a `cond` is computed again in the
+    # clause of the gradient that reads it. Kept, a compiler has to compute
+    # it before both, with the other clauses of its `cond`, whichever of
+    # them is taken.
+    outside = Tree.scope_ids(value)
+
+    tags =
+      for {id, node} <- needed,
+          is_map_key(forward, id) and not is_map_key(outside, id),
+          not input?(node) and node.data.op not in @scoped and node.data.op != :constant,
+          not is_map_key(tags, id),
+          into: tags,
+          do: {id, :recompute}
+
     edges =
       Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
         input? = input?(node)
@@ -998,11 +1012,16 @@ defmodule Nx.Defn.Recompute do
     {leaves, _seen} = Enum.reduce(again, {%{}, %{}}, &leaves(&1, plan, {copies, held}, &2))
     {leaf_ids, leaves} = Enum.unzip(leaves)
 
-    # The copies wait for the operands that depend on the seed.
+    # The copies wait for the operands that depend on the seed. Those of a
+    # `cond` do not: its operands are its clauses, and a condition that
+    # waited for them would have every clause run before the `cond` and
+    # outside it.
     {new_leaves, new_in_tangent} =
-      if leaves == [],
-        do: {[], new_in_tangent},
-        else: (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
+      cond do
+        leaves == [] -> {[], new_in_tangent}
+        node.data.op == :cond -> {barrier(leaves), new_in_tangent}
+        true -> (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
+      end
 
     copies =
       Enum.zip_reduce(leaf_ids, new_leaves, copies, fn id, new, copies ->
