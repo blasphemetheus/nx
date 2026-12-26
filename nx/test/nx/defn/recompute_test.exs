@@ -656,6 +656,95 @@ defmodule Nx.Defn.RecomputeTest do
       assert Recompute.recompute(t) == t
     end
 
+    @everything [
+      [],
+      [recompute_price: 0.0],
+      [recompute_price: 0.003, whole_recomputations: true, copies: :per_reader],
+      [tie_value: true, tie_gradients: true],
+      [memory_budget: 0, tie_value: true]
+    ]
+
+    test "matches Nx.Defn.value_and_grad/2 with vectorized variables and inputs",
+         %{x: x, w1: w1, w2: w2} do
+      many_x = Nx.stack([x, Nx.multiply(x, 0.5)]) |> Nx.vectorize(:inputs)
+      many_w1 = Nx.stack([w1, Nx.negate(w1), Nx.multiply(w1, 2)]) |> Nx.vectorize(:weights)
+
+      for {x, w1} <- [{many_x, w1}, {x, many_w1}, {many_x, many_w1}], options <- @everything do
+        {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
+
+        {new_value, {new_grad1, new_grad2}} =
+          Recompute.value_and_grad({w1, w2}, &gelu_layers(x, &1), options)
+
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "runs a hook once whatever is computed again", %{x: x, w1: w1, w2: w2} do
+      test = self()
+
+      hooked = fn {w1, w2} ->
+        hidden = x |> Nx.dot(w1) |> Nx.tanh()
+        hidden = Nx.io_call(hidden, :hidden, &send(test, {:hidden, &1}))
+        hidden |> Nx.cos() |> Nx.dot(w2) |> Nx.tanh() |> Nx.sum()
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, hooked)
+      assert_received {:hidden, hidden}
+      refute_received {:hidden, _}
+
+      for options <- @everything do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, hooked, options)
+        assert_received {:hidden, new_hidden}
+        refute_received {:hidden, _}
+
+        Nx.Testing.assert_all_close(new_hidden, hidden)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
+    test "can be differentiated", %{x: x, w1: w1, w2: w2} do
+      squared = fn {grad1, grad2} ->
+        Nx.add(Nx.sum(Nx.pow(grad1, 2)), Nx.sum(Nx.pow(grad2, 2)))
+      end
+
+      {expected1, expected2} =
+        Nx.Defn.grad({w1, w2}, fn weights ->
+          {_value, grads} = Nx.Defn.value_and_grad(weights, &gelu_layers(x, &1))
+          squared.(grads)
+        end)
+
+      for options <- @everything do
+        {second1, second2} =
+          Nx.Defn.grad({w1, w2}, fn weights ->
+            {_value, grads} = Recompute.value_and_grad(weights, &gelu_layers(x, &1), options)
+            squared.(grads)
+          end)
+
+        Nx.Testing.assert_all_close(second1, expected1)
+        Nx.Testing.assert_all_close(second2, expected2)
+      end
+    end
+
+    test "differentiates a function that takes a gradient", %{x: x, w1: w1, w2: w2} do
+      penalty = fn {w1, w2} ->
+        grad = Nx.Defn.grad(w2, &gelu_layers(x, {w1, &1}))
+        Nx.sum(Nx.tanh(Nx.pow(grad, 2)))
+      end
+
+      {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, penalty)
+
+      for options <- @everything do
+        {new_value, {new_grad1, new_grad2}} = Recompute.value_and_grad({w1, w2}, penalty, options)
+        Nx.Testing.assert_all_close(new_value, value)
+        Nx.Testing.assert_all_close(new_grad1, grad1)
+        Nx.Testing.assert_all_close(new_grad2, grad2)
+      end
+    end
+
     test "copies what it computes again and ties the copies with a barrier", %{
       x: x,
       w1: w1,

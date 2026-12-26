@@ -75,13 +75,14 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 * Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures two candidates, both with per-reader copies. On the CUDA encoder it ends at 419.4 MB. Of the 60 candidates of the price start one takes 397.7 MB: shared copies with the value tied, at the second lowest estimate. The search does not reach it, because that start measures third of the three and because the candidate is not one of the two measured. The next best of that start takes 432.2 MB.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
-* Vectorized inputs, hooks and higher-order gradients have no tests.
+* A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, so the tests of higher-order gradients pass every variable through the outer gradient.
+* The `io_call` test was not run on CUDA: the `libexla.so` of this worktree was built without the CUDA callback, and the `io_call` tests of `api_test.exs` fail there the same way.
 * Three models is a small sample, and none has separate weights per layer.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * The entry point is a separate function. Where it should live (an option of `grad`, a compiler option, inside a checkpoint region) is open, and so is whether the ties belong in Nx once XLA's order is fixed.
 
 ## Tests
 
-38 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`. 5 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond` and `while`.
+42 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with an `io_call` that has to run once, and for a gradient of the gradient in both directions. 8 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call` and a second derivative.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

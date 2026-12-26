@@ -37,6 +37,12 @@ defmodule EXLA.Defn.RecomputeTest do
     Nx.sum(Nx.tanh(Nx.dot(Nx.tanh(h), w[1])))
   end
 
+  defn with_io_call(w, x) do
+    h = Nx.tanh(Nx.dot(x, w[0]))
+    h = Nx.io_call(h, :hidden)
+    Nx.sum(Nx.tanh(Nx.dot(Nx.cos(h), w[1])))
+  end
+
   defp random(shape, seed) do
     {tensor, _key} = Nx.Random.normal(Nx.Random.key(seed), 0.0, 0.2, shape: shape, type: :f32)
     tensor
@@ -90,6 +96,60 @@ defmodule EXLA.Defn.RecomputeTest do
 
       for options <- @options do
         assert_same_gradient(&with_while/2, w, x, options)
+      end
+    end
+
+    test "matches with vectorized variables and inputs" do
+      w = random({4, 16, 16}, 9)
+      x = random({32, 16}, 10)
+      many_w = Nx.stack([w, Nx.negate(w), Nx.multiply(w, 2)]) |> Nx.vectorize(:weights)
+      many_x = Nx.stack([x, Nx.multiply(x, 0.5)]) |> Nx.vectorize(:inputs)
+
+      for options <- @options, {w, x} <- [{many_w, x}, {w, many_x}, {many_w, many_x}] do
+        assert_same_gradient(&layers/2, w, x, options)
+      end
+    end
+
+    test "runs an io_call once whatever is computed again" do
+      w = random({4, 16, 16}, 11)
+      x = random({32, 16}, 12)
+      test = self()
+      hooks = %{hidden: &send(test, {:hidden, &1})}
+
+      for options <- @options do
+        gradient = fn w, x -> Recompute.value_and_grad(w, &with_io_call(&1, x), options) end
+        {_value, grad} = EXLA.jit(gradient, hooks: hooks).(w, x)
+
+        assert_receive {:hidden, hidden}
+        refute_receive {:hidden, _}, 20
+        assert Nx.shape(hidden) == {32, 16}
+
+        {_value, expected} =
+          EXLA.jit(fn w, x -> Nx.Defn.value_and_grad(w, &with_io_call(&1, x)) end).(w, x)
+
+        assert_all_close(grad, expected, rtol: 1.0e-4, atol: 1.0e-5)
+      end
+    end
+
+    test "can be differentiated" do
+      # f64, as an f32 dot on some GPUs is too coarse for a second derivative.
+      w = Nx.as_type(random({4, 16, 16}, 13), :f64)
+      x = Nx.as_type(random({32, 16}, 14), :f64)
+
+      second = fn value_and_grad ->
+        EXLA.jit(fn w, x ->
+          Nx.Defn.grad(w, fn w ->
+            {_value, grad} = value_and_grad.(w, &layers(&1, x))
+            Nx.sum(Nx.multiply(grad, grad))
+          end)
+        end).(w, x)
+      end
+
+      expected = second.(&Nx.Defn.value_and_grad/2)
+
+      for options <- @options do
+        new = second.(&Recompute.value_and_grad(&1, &2, options))
+        assert_all_close(new, expected, rtol: 1.0e-6, atol: 1.0e-8)
       end
     end
 
