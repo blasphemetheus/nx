@@ -41,18 +41,18 @@ Gradient of the sum of the output with respect to all weights, f32. Memory is XL
 
 | | plain | default cut | search, least memory |
 | --- | --- | --- | --- |
-| CUDA dense + GELU | 2030.0 MB, 70 ms | 1359.0 MB | 696.3 MB, 88 ms |
-| CUDA dense + ReLU | 1224.7 MB, 69 ms | 1224.7 MB | 692.1 MB, 74 ms |
-| CUDA encoder | 1330.6 MB, 55 ms | 978.3 MB | 419.4 MB, 67 ms |
+| CUDA dense + GELU | 2030.0 MB, 75 ms | 1359.0 MB | 696.3 MB, 85 ms |
+| CUDA dense + ReLU | 1224.7 MB, 73 ms | 1224.7 MB | 692.1 MB, 78 ms |
+| CUDA encoder | 1330.6 MB, 58 ms | 978.3 MB | 306.2 MB, 69 ms |
 | host dense + GELU | 432.0 MB | 213.9 MB | 121.6 MB |
-| host dense + ReLU | 281.0 MB | 180.4 MB | 104.9 MB |
-| host encoder | 641.1 MB | 376.9 MB | 138.6 MB |
+| host dense + ReLU | 281.0 MB | 180.4 MB | 92.3 MB |
+| host encoder | 641.1 MB | 376.9 MB | 134.4 MB |
 
 * The default cut is within 4 ms of plain on five cases. The host encoder takes 164 ms against 146 ms.
-* The search without a budget leaves between 22% and 56% of the plain memory, for 5 to 18 ms more on CUDA. It equals or beats the least memory found by hand on five of the six cases; the CUDA encoder is the exception, under "Not done".
-* Under a budget, 24 of 24 searches returned a gradient that fits. Without a time function the gradient found is within 5 ms of the one found with it.
+* The search without a budget leaves between 21% and 57% of the plain memory, for 5 to 11 ms more on CUDA. It equals or beats the least memory found by hand on the six cases.
+* Under a budget, 24 of 24 searches returned a gradient that fits. Without a time function the gradient found is within 5 ms of the one found with it. This and the next point were measured before `:tie_gradients` lost the barriers described under "The ties as an EXLA option", and were not measured again.
 * The search starts from three cuts: the default, a `:recompute_price` of 0.003, and that price with `:whole_recomputations`. Against the default alone it changes three of twelve searches, all for the better: the host encoder goes from 145.4 MB at 189 ms to 138.6 MB at 161 ms, the CUDA encoder under a budget from 747.6 MB at 71 ms to 725.8 MB at 62 ms, and host dense + ReLU under a budget from 163.6 to 155.2 MB.
-* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8: 0.8 to 6 s on the host, 9 to 13 s on the dense models on CUDA, and 36 to 42 s on the CUDA encoder against 23 to 25 s from one start.
+* A search costs the compiler's time for each candidate, and the three starts mean 8 to 16 candidates where one start measured 6 to 8. Without a budget it now takes 0.6 to 3.4 s on the host, 9 s on the dense models on CUDA and 28 s on the CUDA encoder.
 * Gradients against plain: within 1.5e-7 relative on the host; on CUDA identical on the dense models and 9e-6 relative on the encoder at the default precision.
 
 ## Two findings in XLA
@@ -70,21 +70,32 @@ XLA's host client schedules breadth-first unless `xla_cpu_scheduler_type` asks f
 
 The ties work around the order of one compiler, so the branch also has them in EXLA, with no knowledge of gradients. `EXLA.jit(fun, release_early: kinds)` runs `EXLA.Defn.ReleaseEarly` on the expression before it is lowered. The pass finds the operations whose result is smaller than something they read, and makes the other readers of that read it through a barrier shared with the small result. `:products` covers `dot` and `conv`, which is the weight gradient of a layer, and `:reductions` covers the value of a loss. With `:products` an element-wise reader is left alone, and with `:all_products` it waits too.
 
-The plan the search finds, with the ties of the planner taken out and those of EXLA in their place. CUDA, MB:
+Building it showed what `:tie_gradients` of the planner did, which was three things:
 
-| | no ties | `:products` | `:all_products` | `:reductions` | both | the planner's ties |
-| --- | --- | --- | --- | --- | --- | --- |
-| dense + GELU | 1275.1 | 830.5 | 830.5 | 889.2 | 830.5 | 696.3 |
-| dense + ReLU | 755.0 | 717.2 | 696.3 | 755.0 | 717.2 | 692.1 |
-| encoder | 520.1 | 425.7 | 425.7 | 570.4 | 425.7 | 419.4 |
+1. It made a later reader wait for the gradient of the weights. This is the tie.
+2. It rewrote the gradients of the weights first. A `dot` computed again is shared between its readers, and the copy is made for the reader rewritten first, behind a barrier with what that reader waits for. Rewritten later, the gradient of the weights reads a copy that already waits for the reader it should run before, and no tie can then put it first.
+3. It put a barrier around every operand of the gradient that had nothing to wait for. Such a barrier orders nothing and keeps the compiler from merging the operations on either side.
 
-* `:products` gives what `:tie_gradients` gives alone on dense + GELU (830.5 MB), at 82 ms against 92 ms. `:reductions` gives what `:tie_value` gives alone there (889.2 MB).
-* The two together do not reach what the two ties of the planner reach together on dense + GELU. The difference is 134 MB, one activation. Leaving element-wise readers alone was tried as the cause and is not it.
-* On the encoder, `:tie_value` from the planner with `:products` from EXLA gives 329.3 MB, under the 419.4 MB of the search and under every plan measured before.
-* On the plain gradient it changes little: 2030.0 to 2017.5 MB, 1224.7 to 1212.2 MB, and nothing on the encoder.
-* On the host it is of no use. The dense models do not change, `:reductions` takes the plain encoder from 641.1 to 725.5 MB and from 154 to 220 ms, and `:all_products` takes the untied plan of the encoder from 140.7 to 187.1 MB.
+The third was a defect and is removed. `tie_gradients: true` now does the first two, and `tie_gradients: :order` does the second alone and leaves the first to EXLA.
 
-The options `:tie_value` and `:tie_gradients` are still in `Nx.Defn.Recompute`. `mc_release_early.exs` and `mc_run63.sh` give these figures.
+The plan the search finds, with each way of tying it, in MB:
+
+| | no ties | `:tie_value` | `:tie_gradients` | both | `:order`, EXLA `:products` | `:order` and `:tie_value`, EXLA `:products` | EXLA `:products` alone |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CUDA dense + GELU | 1275.1 | 889.2 | 696.3 | 696.3 | 696.3 | 696.3 | 851.4 |
+| CUDA dense + ReLU | 755.0 | 755.0 | 692.1 | 692.1 | 692.1 | 704.6 | 717.2 |
+| CUDA encoder | 553.6 | 474.0 | 380.6 | 306.2 | 414.2 | 329.3 | 461.4 |
+| host dense + GELU | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 | 121.6 |
+| host dense + ReLU | 104.9 | 104.9 | 92.3 | 92.3 | 92.3 | 96.5 | 104.9 |
+| host encoder | 140.7 | 138.6 | 134.4 | 134.4 | 134.4 | 134.4 | 140.7 |
+
+* With the planner ordering its rewrite and EXLA tying, the result is that of `:tie_gradients` on five cases. The CUDA encoder is the exception: 414.2 MB against 380.6 MB, and 329.3 MB against 306.2 MB with the value tied.
+* Without the order of the planner EXLA does not reach it (851.4 MB against 696.3 MB on dense + GELU). The order without a tie is worse than neither: 1409.3 MB on dense + GELU and 654.3 MB on the CUDA encoder.
+* `:reductions` of EXLA does not stand in for `:tie_value`. On dense + GELU it gives the same 889.2 MB alone. On the CUDA encoder, with `:order` and `:products`, it gives 417.3 MB where `:tie_value` gives 329.3 MB.
+* Without the barriers of the third point, tying the gradients no longer costs time on CUDA (85 ms tied and untied on dense + GELU, where it was 94 ms) and no longer doubles the memory of the dense models on the host (255.9 MB before).
+* On the plain gradient `release_early:` changes little: 2030.0 to 2017.5 MB, 1224.7 to 1212.2 MB, and nothing on the encoder. On the host `:reductions` takes the plain encoder from 641.1 to 725.5 MB and from 154 to 220 ms.
+
+`mc_ties.exs` and `mc_run65.sh` give the table, `mc_release_early.exs` and `mc_run63.sh` the plain gradient.
 
 ## Two programs in place of one
 
@@ -105,11 +116,12 @@ Two programs take more than one in the four cases. What is kept is an argument o
 
 ## Not done
 
-* Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures two candidates, both with per-reader copies. On the CUDA encoder it ends at 419.4 MB. Of the 60 candidates of the price start one takes 397.7 MB: shared copies with the value tied, at the second lowest estimate. The search does not reach it, because that start measures third of the three and because the candidate is not one of the two measured. The next best of that start takes 432.2 MB.
+* Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures two candidates, both with per-reader copies. A candidate with shared copies, or in a start that measures badly at its lowest estimate, is not reached. Before the barriers were taken out of `:tie_gradients` this missed a plan of 397.7 MB on the CUDA encoder, where the search now finds 306.2 MB; the candidates were not all measured again.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * The three starts cost more measurements on the dense models for the same result in five of six searches.
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient.
-* Why `:products` and `:reductions` of EXLA do not add up on dense + GELU, and whether `:tie_value` can leave Nx as `:tie_gradients` can.
+* `:tie_value` has no counterpart in EXLA that works on the encoder, and `:tie_gradients: :order` with EXLA's `:products` is 9% behind `:tie_gradients` on the CUDA encoder. Until both are settled the two options stay in Nx.
+* The order of the rewrite is only right when something then ties: Nx and EXLA have to agree on it.
 * Three models is a small sample, and none has separate weights per layer.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * The entry point is a separate function. Where it should live (an option of `grad`, a compiler option, inside a checkpoint region) is open, and so is whether the ties belong in Nx once XLA's order is fixed.

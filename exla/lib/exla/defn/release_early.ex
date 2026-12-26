@@ -132,10 +132,24 @@ defmodule EXLA.Defn.ReleaseEarly do
   end
 
   defp through_views(%T{data: %Expr{op: op}} = node) when op in @views,
-    do: node |> operands() |> Enum.flat_map(&through_views/1)
+    do: node |> passed_on() |> Enum.flat_map(&through_views/1)
 
   defp through_views(%T{data: %Expr{op: op}}) when op in @inputs, do: []
   defp through_views(node), do: [node]
+
+  # What a view or a merged operation is computed from. An element of a
+  # barrier is the one tensor that went in at its position, and not the
+  # others that share the barrier.
+  defp passed_on(%T{
+         data: %Expr{
+           op: :elem,
+           args: [%T{data: %Expr{op: :metadata, args: [tuple, %{barrier: true}]}}, index]
+         }
+       })
+       when is_tuple(tuple),
+       do: [elem(tuple, index)]
+
+  defp passed_on(node), do: operands(node)
 
   defp unmerged(%T{data: %Expr{id: id, op: op}} = node, {sources, seen} = acc) do
     cond do
@@ -146,7 +160,7 @@ defmodule EXLA.Defn.ReleaseEarly do
         {sources, Map.put(seen, id, true)}
 
       op in @merged ->
-        Enum.reduce(operands(node), {sources, Map.put(seen, id, true)}, &unmerged/2)
+        Enum.reduce(passed_on(node), {sources, Map.put(seen, id, true)}, &unmerged/2)
 
       true ->
         {Map.put(sources, id, node), Map.put(seen, id, true)}

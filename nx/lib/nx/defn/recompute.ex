@@ -171,7 +171,10 @@ defmodule Nx.Defn.Recompute do
     * `:tie_gradients` - makes each operation of the gradient wait for the
       `dot`s that read the same operand and give a smaller result, such as
       the gradient of the weights of a layer, so that they run first and
-      what they read is released. Defaults to `false`.
+      what they read is released. `:order` only rewrites those `dot`s
+      first, so that a copy they share with a later reader is made for
+      them, and leaves it to the compiler to make the later reader wait,
+      as `release_early: [:products]` of EXLA does. Defaults to `false`.
 
   """
   def plan(value, gradients, opts \\ []) do
@@ -868,7 +871,7 @@ defmodule Nx.Defn.Recompute do
     # read through a barrier with that result. The `dot` then runs before
     # this operation and what it reads can be released.
     {new_in_tangent, {rewritten, shared}} =
-      if plan.tie_gradients and not releases?(node, plan) do
+      if plan.tie_gradients != false and not releases?(node, plan) do
         in_tangent
         |> Enum.zip(new_in_tangent)
         |> Enum.map_reduce(acc, fn {operand, new_operand}, acc ->
@@ -884,7 +887,14 @@ defmodule Nx.Defn.Recompute do
             end)
 
           {new_others, acc} = Enum.map_reduce(others, acc, &rewrite(&1, plan, &2))
-          {(new_others ++ [new_operand]) |> barrier() |> List.last(), acc}
+
+          # The products are rewritten first either way, so that the copies
+          # they share with later readers are made for them. With nothing
+          # to wait for there is no barrier: one would put the operand in
+          # memory by itself. `:order` leaves the barrier to the compiler.
+          if new_others == [] or plan.tie_gradients == :order,
+            do: {new_operand, acc},
+            else: {(new_others ++ [new_operand]) |> barrier() |> List.last(), acc}
         end)
       else
         {new_in_tangent, acc}
