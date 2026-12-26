@@ -339,19 +339,20 @@ defmodule Nx.Defn.Recompute do
       measured from the highest estimate that fits, which computes the
       least again, towards the lowest, until one is measured to fit. Of
       those measured to fit, the fastest is kept. Without a budget, or
-      when none fits, two candidates of each estimate are measured from
-      the lowest, and the one that takes the least memory is kept, or
-      with `:time` the fastest of those within `:memory_slack` of it.
+      when none fits, one candidate of each estimate is measured from
+      the lowest, until two in a row take more than the least so far, and
+      the one that takes the least memory is kept, or with `:time` the
+      fastest of those within `:memory_slack` of it.
     * `:memory_slack` - a fraction of the least memory measured. Defaults
       to `0.05`.
-    * `:max_measured` - how many candidates of one start to measure.
-      Defaults to `8`.
+    * `:max_measured` - the most candidates to measure without a budget,
+      and of one start with one. Defaults to `8`.
     * `:starts` - a list of options of `plan/3` that shape the cut, each of
       which the candidates are listed for. Defaults to no option, a
       `:recompute_price` of `0.003`, and that price with
       `:whole_recomputations`, or to no option alone when `opts` has one of
       the two. Starts that keep the same results are measured once. Without
-      a budget two candidates of each start are measured and the start that
+      a budget one candidate of each start is measured and the start that
       takes the least is followed. With a budget every start is measured
       down to a candidate that fits, the starts after the first with half
       of `:max_measured`.
@@ -360,8 +361,8 @@ defmodule Nx.Defn.Recompute do
 
   Without `:time`, the fastest of the candidates that fit a budget is taken
   to be the one that computes the least again, by the count of `plan/3`,
-  then the one that takes the least memory, then one that leaves the
-  gradients unmarked.
+  then the one that takes the least memory. The candidates with other
+  copies or without marks are measured only with `:time`.
 
   Returns a map with the `:options` to pass to `value_and_grad/3`, the
   `:memory` and the `:time` measured for them, and `:measured`, a list of
@@ -409,22 +410,46 @@ defmodule Nx.Defn.Recompute do
 
     measured =
       if Enum.all?(estimated_to_fit, &(&1 == [])) do
-        # Without a budget, the first two candidates of the lowest estimate
-        # of each start, and then of each further estimate of the start
-        # that took the least: the lowest estimate is not always the least
-        # measured.
-        lowest = for [lowest | _] <- all_levels, do: lowest |> Enum.take(2) |> Enum.map(measure)
-
-        least =
-          Enum.min_by(lowest, fn measured -> measured |> Enum.map(&elem(&1, 2)) |> Enum.min() end)
-
+        # Without a budget, the first candidate of the lowest estimate of
+        # each start, and then of each further estimate of the start that
+        # took the least, until two in a row take more than the least so
+        # far: the lowest estimate is not always the least measured, but
+        # what is measured follows the estimate from there on.
+        lowest = for [[first | _] | _] <- all_levels, do: measure.(first)
+        least = Enum.min_by(lowest, &elem(&1, 2))
         [_lowest | rest] = Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
 
-        Enum.concat(lowest) ++
-          (rest
-           |> Enum.flat_map(&Enum.take(&1, 2))
-           |> Enum.take(max_measured - 2)
-           |> Enum.map(measure))
+        {further, _least, _misses} =
+          rest
+          |> Enum.take(max_measured - length(lowest))
+          |> Enum.reduce_while({[], elem(least, 2), 0}, fn [first | _],
+                                                           {further, least, misses} ->
+            {_options, _estimate, memory} = measured = measure.(first)
+            misses = if memory < least, do: 0, else: misses + 1
+            acc = {[measured | further], min(memory, least), misses}
+            if misses == 2, do: {:halt, acc}, else: {:cont, acc}
+          end)
+
+        # With a time to choose by, the other candidates of the estimate
+        # that took the least: one without marks can be faster.
+        others =
+          if time do
+            {_options, estimate, _memory} = Enum.min_by(lowest ++ further, &elem(&1, 2))
+
+            [_first | others] =
+              Enum.find(
+                [hd(Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))) | rest],
+                fn
+                  [{_options, level} | _] -> level == estimate
+                end
+              )
+
+            Enum.map(others, measure)
+          else
+            []
+          end
+
+        lowest ++ further ++ others
       else
         # The first start is measured as if it were alone, and each other
         # one with half as many measurements.
@@ -432,7 +457,7 @@ defmodule Nx.Defn.Recompute do
         |> Enum.with_index()
         |> Enum.flat_map(fn {levels, index} ->
           left = if index == 0, do: max_measured, else: div(max_measured, 2)
-          measure_down(levels, left, budget, measure)
+          measure_down(levels, left, budget, measure, time != nil)
         end)
       end
 
@@ -456,8 +481,7 @@ defmodule Nx.Defn.Recompute do
       |> Enum.filter(&(elem(&1, 2) <= fits))
       |> Enum.min_by(fn
         {options, _estimate, memory, nil} ->
-          marked = if options[:mark_gradients] == false, do: 0, else: 1
-          {plan(value, gradients, options).again_work, memory, marked}
+          {plan(value, gradients, options).again_work, memory}
 
         {_options, _estimate, memory, time} ->
           {time, memory}
@@ -467,35 +491,37 @@ defmodule Nx.Defn.Recompute do
   end
 
   # Measures one group of candidates after another, from the highest
-  # estimate, until one fits the budget. The first two of a group are
-  # measured first, those with per-reader copies and the value marked, with
-  # and without the gradients marked: one of the two takes the least memory
-  # of its group on every function measured so far. When one fits, the rest
-  # of the group is measured for the fastest. When neither does, they say
-  # by how much the estimate is under what is measured, and the groups that
-  # would not fit by that much are passed over.
-  defp measure_down([[{_options, estimate} | _] = level | rest], left, budget, measure)
-       when left > 0 do
-    first = Enum.take(level, 2)
-    measured = first |> Enum.take(left) |> Enum.map(measure)
-    least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
+  # estimate, until one fits the budget. The first of a group is measured
+  # first, the one with the default copies and marks: it takes the least
+  # memory of its group on every function measured so far. When it fits,
+  # the rest of the group is measured if there is a time to choose by.
+  # When it does not, it says how many bytes the estimate is under what is
+  # measured, which changes little from one group to the next, and the
+  # groups that would not fit by that much are passed over.
+  defp measure_down([[first | others] | rest], left, budget, measure, others?) when left > 0 do
+    {_options, estimate, memory} = measured = measure.(first)
 
-    if least <= budget do
-      measured ++ ((level -- first) |> Enum.take(left - length(measured)) |> Enum.map(measure))
-    else
-      reach = budget * estimate / least
+    cond do
+      memory <= budget and others? ->
+        [measured | others |> Enum.take(left - 1) |> Enum.map(measure)]
 
-      rest =
-        case Enum.drop_while(rest, fn [{_options, next} | _] -> next > reach end) do
-          [] -> Enum.take(rest, -1)
-          rest -> rest
-        end
+      memory <= budget ->
+        [measured]
 
-      measured ++ measure_down(rest, left - length(measured), budget, measure)
+      true ->
+        reach = budget - (memory - estimate)
+
+        rest =
+          case Enum.drop_while(rest, fn [{_options, next} | _] -> next > reach end) do
+            [] -> Enum.take(rest, -1)
+            rest -> rest
+          end
+
+        [measured | measure_down(rest, left - 1, budget, measure, others?)]
     end
   end
 
-  defp measure_down(_levels, _left, _budget, _measure), do: []
+  defp measure_down(_levels, _left, _budget, _measure, _others?), do: []
 
   defp computed_again(%T{data: %Expr{id: id}} = node, keep, again) do
     if is_map_key(again, id) or is_map_key(keep, id) or input?(node),
