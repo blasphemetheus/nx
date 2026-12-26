@@ -282,8 +282,9 @@ defmodule Nx.Defn.Recompute do
       `:recompute_price` of `0.003`, and that price with
       `:whole_recomputations`, or to no option alone when `opts` has one of
       the two. Starts that keep the same results are measured once. Without
-      a budget two candidates of each start are measured and the start that
-      takes the least is followed. With a budget every start is measured
+      a budget two candidates of each start are measured and the two starts
+      that take the least are followed, the second with half as many
+      measurements. With a budget every start is measured
       down to a candidate that fits, the starts after the first with half
       of `:max_measured`.
 
@@ -341,21 +342,26 @@ defmodule Nx.Defn.Recompute do
     measured =
       if Enum.all?(estimated_to_fit, &(&1 == [])) do
         # Without a budget, the first two candidates of the lowest estimate
-        # of each start, and then of each further estimate of the start
-        # that took the least: the lowest estimate is not always the least
+        # of each start, and then of each further estimate of the two
+        # starts that took the least, the second of them with half as many
+        # measurements: the lowest estimate is not always the least
         # measured.
         lowest = for [lowest | _] <- all_levels, do: lowest |> Enum.take(2) |> Enum.map(measure)
 
-        least =
-          Enum.min_by(lowest, fn measured -> measured |> Enum.map(&elem(&1, 2)) |> Enum.min() end)
+        followed =
+          lowest
+          |> Enum.zip(all_levels)
+          |> Enum.sort_by(fn {measured, _levels} ->
+            measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
+          end)
+          |> Enum.take(2)
+          |> Enum.with_index()
+          |> Enum.flat_map(fn {{_measured, [_lowest | rest]}, index} ->
+            left = if index == 0, do: max_measured - 2, else: div(max_measured - 2, 2)
+            rest |> Enum.flat_map(&Enum.take(&1, 2)) |> Enum.take(left) |> Enum.map(measure)
+          end)
 
-        [_lowest | rest] = Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
-
-        Enum.concat(lowest) ++
-          (rest
-           |> Enum.flat_map(&Enum.take(&1, 2))
-           |> Enum.take(max_measured - 2)
-           |> Enum.map(measure))
+        Enum.concat(lowest) ++ followed
       else
         # The first start is measured as if it were alone, and each other
         # one with half as many measurements.

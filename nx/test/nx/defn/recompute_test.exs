@@ -450,10 +450,26 @@ defmodule Nx.Defn.RecomputeTest do
       assert found.memory == 10
       assert found.options[:recompute_price] == 0
 
-      # Two candidates of the first start, and what the second has.
+      # The start that took more is followed for half as many measurements.
       prices = for {options, _, _, _} <- found.measured, do: options[:recompute_price]
-      assert Enum.count(prices, &is_nil/1) == 2
+      assert Enum.count(prices, &is_nil/1) == 5
       assert Enum.count(prices, &(&1 == 0)) == 2
+
+      # Of three starts, the one that took the most is left at its first two.
+      three_starts = [[recompute_price: 1000] | starts]
+
+      three_measure = fn options ->
+        case options[:recompute_price] do
+          0 -> 10
+          1000 -> 100
+          nil -> 50
+        end
+      end
+
+      found = Recompute.search(value, grads, measure: three_measure, starts: three_starts)
+      prices = for {options, _, _, _} <- found.measured, do: options[:recompute_price]
+      assert Enum.count(prices, &(&1 == 1000)) == 2
+      assert Enum.count(prices, &is_nil/1) == 5
 
       # Under a budget each start is measured down to a candidate that fits.
       found = Recompute.search(value, grads, measure: measure, starts: starts, memory_budget: 50)
