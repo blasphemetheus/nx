@@ -33,6 +33,10 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
     its training step; needs `AXON_SOURCE` and `POLARIS_SOURCE`
   * `mc_axon_why.exs BATCH` - what the plan keeps in an Axon dense model
     with and without a bias, with the activation as a block or written out
+  * `mc_while.exs STEPS K BATCH` - the gradient of layers run by a `while`
+    with the backward loop written by hand under five schedules
+  * `mc_reversible.exs LAYERS WIDTH BATCH` - reversible layers with a
+    gradient that computes each input back from the output
   * `mc_oom.exs MODEL LAYERS WIDTH BATCH` - a batch that does not fit in
     the memory of the device, plain and planned
   * `mc_train.exs MODEL LAYERS WIDTH BATCH` - 300 steps of training plain

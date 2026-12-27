@@ -106,24 +106,28 @@ The planner used to order the gradient itself, with barriers. How that was moved
 
 ## As a compiler option
 
-`Nx.Defn.Recompute.value_and_grad/3` has to be called in place of `Nx.Defn.value_and_grad/2`, which code that takes gradients for its caller does not do. So the plan is also a compiler option: with `recompute: true`, or `recompute: options`, every gradient of the function being compiled goes through the planner.
+`Nx.Defn.Recompute.value_and_grad/3` has to be called in place of `Nx.Defn.value_and_grad/2`, which code that takes gradients for its caller does not do. So the plan is also a compiler option: every gradient of the function being compiled goes through the planner.
 
     step = fn params, batch ->
       {loss, grads} = Nx.Defn.value_and_grad(params, &loss(&1, batch))
       {loss, update(params, grads)}
     end
 
+    # EXLA searches for the plan when it compiles the step.
     EXLA.jit(step, recompute: true)
+    EXLA.jit(step, recompute: {:search, memory_budget: 500_000_000})
 
-    found = EXLA.Defn.Recompute.search(step, [params, batch])
-    EXLA.jit(step, recompute: found.options)
+    # One plan, compiled as it is.
+    EXLA.jit(step, recompute: [memory_budget: 500_000_000])
 
-* `Nx.Defn.Compiler` keeps the options of the compilation next to the compiler while a function is traced, and `Nx.Defn.Grad` reads `:recompute` from them. It works with any compiler, gradients inside gradients and gradients with a transform included. EXLA only adds the option to the keys of its caches.
-* `EXLA.Defn.Recompute.search/3` traces the function once to list the candidates, compiles each to measure it, and keeps what it found for the next call with the same function, shapes and options. This is where the search of `Nx.Defn.Recompute` gets its `:measure` function: the loop and the candidates stay in Nx.
+* `Nx.Defn.Compiler` keeps the options of the compilation next to the compiler while a function is traced, and `Nx.Defn.Grad` reads `:recompute` from them. It works with any compiler, gradients inside gradients and gradients with a transform included. With a compiler that does not search, `true` is the default plan.
+* EXLA compiles a function when it is first called, which is when it knows the shapes. With `recompute: true` it traces the function once to list the candidates, compiles each to measure it, and compiles the function with what took the least. It keeps what it found for the next compilation of the same function, shapes and options. The loop and the candidates stay in Nx, which is given a `:measure` function.
+* The plain gradient is measured as well, and a gradient whose best plan takes no less is left plain. So `recompute: true` never takes more than plain by the measure of the search.
+* `EXLA.Defn.Recompute.search/3` returns what the search found in place of the compiled function.
 
-A step of gradient descent written with `Nx.Defn.value_and_grad/2` (`mc_step.exs`):
+A step of gradient descent written with `Nx.Defn.value_and_grad/2` (`mc_step.exs`), with the default plan (`recompute: []`) and with the search (`recompute: true`):
 
-| | plain | `recompute: true` | `search/3` | search takes |
+| | plain | default plan | search | search takes |
 | --- | --- | --- | --- | --- |
 | CUDA dense + GELU | 2030.0 MB, 64 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms | 3.5 s |
 | CUDA encoder | 1330.6 MB, 44 ms | 915.4 MB, 46 ms | 297.8 MB, 55 ms | 13.6 s |
@@ -132,15 +136,15 @@ A step of gradient descent written with `Nx.Defn.value_and_grad/2` (`mc_step.exs
 
 The memory is what the separate function gives. A second search of the same step returns at once.
 
-A function that takes several gradients is searched one gradient after the other, in the order they start, each with the options found for those before it. The result is `recompute: {:each, options}` with one list for each gradient.
+A function that takes several gradients is searched one gradient after the other, in the order they start, each with the options found for those before it. The result is `recompute: {:each, options}` with one entry for each gradient, a list of options or `false` for a gradient left plain.
 
-Not done for it: the search passes its traced gradients through the process dictionary. `EXLA.jit(step, recompute: :search)` would need the arguments before it compiles, which `jit` has only when the function is called.
+Not done for it: the gradients traced for the search, and the options each candidate is traced with, go from EXLA to `Nx.Defn.Grad` through the process dictionary. A function found in the cache on disk is still searched for first.
 
 ## `cond` and `while`
 
 `mc_scoped.exs` puts the eight dense + GELU layers in each of the two clauses of a `cond`, and in the body of a `while` that runs eight times.
 
-| | plain | `recompute: true` | `recompute: [memory_budget: 0]` |
+| | plain | default plan | `recompute: [memory_budget: 0]` |
 | --- | --- | --- | --- |
 | CUDA, no `cond` | 2030.0 MB, 63 ms | 1212.2 MB, 65 ms | 696.3 MB, 72 ms |
 | CUDA, in a `cond` | 8871.0 MB, 79 ms | 2046.8 MB, 74 ms | 1216.3 MB, 77 ms |
@@ -160,7 +164,7 @@ All through the compiler option, on a training step that calls `Nx.Defn.value_an
 
 Other shapes of model (`mc_run67.sh`): one tensor of weights for each layer in place of one for all, and eight 3x3 convolutions.
 
-| | plain | `recompute: true` | search | search takes |
+| | plain | default plan | search | search takes |
 | --- | --- | --- | --- | --- |
 | CUDA dense + GELU, weights per layer | 2030.0 MB, 64 ms | 1224.7 MB, 66 ms | 822.1 MB, 71 ms | 1.3 s |
 | CUDA dense + ReLU, weights per layer | 1208.0 MB, 62 ms | 1208.0 MB, 63 ms | 671.1 MB, 67 ms | 1.1 s |
@@ -173,18 +177,18 @@ Other shapes of model (`mc_run67.sh`): one tensor of weights for each layer in p
 
 Models built with Axon 0.9.0 and trained with `Axon.Loop.train_step/3` (`mc_axon.exs`): eight dense layers of 1024 with a bias and GELU, and eight convolutions with batch normalization and ReLU. `Axon.Loop.run/4` passes `recompute:` on to the compiler and ends at the same loss with it.
 
-| | plain | `recompute: true` | search | search takes |
+| | plain | default plan | search | search takes |
 | --- | --- | --- | --- | --- |
 | CUDA Axon dense | 2147.5 MB, 64 ms | 1224.7 MB, 65 ms | 687.9 MB, 74 ms | 2.9 s |
 | CUDA Axon convolutions | 1146.9 MB, 12.7 ms | 811.2 MB, 13.7 ms | 475.8 MB, 19.6 ms | 3.0 s |
 | host Axon dense | 419.4 MB, 111 ms | 167.8 MB, 113 ms | 83.9 MB, 120 ms | 0.4 s |
 | host Axon convolutions | 436.2 MB, 142 ms | 218.1 MB, 149 ms | 134.2 MB, 170 ms | 1.5 s |
 
-* Axon's activations are `Nx.block`s. A block is one operation to the plan, which can keep its result and cannot compute it again, so the first run of these models kept the result of each activation as well as the `dot` before it: 2281.7 MB on the CUDA dense model with `recompute: true`, more than plain, and 1342.2 MB with the search. The bias of a layer makes no difference (`mc_axon_why.exs`). A block whose body has only element-wise operations, reductions and views is now replaced by its body before the gradient is taken. A block with anything else in it, such as the ones EXLA lowers itself, stays one operation. The table is with that change.
+* Axon's activations are `Nx.block`s. A block is one operation to the plan, which can keep its result and cannot compute it again, so the first run of these models kept the result of each activation as well as the `dot` before it: 2281.7 MB on the CUDA dense model with the default plan, more than plain, and 1342.2 MB with the search. The bias of a layer makes no difference (`mc_axon_why.exs`). A block is now replaced by its body before the gradient is taken, unless the compiler may run it with an implementation of its own. A compiler says which blocks those are through an optional callback, `__runs_block__/1`, and `Nx.Defn.Compiler.block?/1` asks the compiler a function is being traced for. EXLA names the ones it lowers itself, such as `take` and the FFTs. With a compiler that does not say, only a block whose body has element-wise operations, reductions and views alone is replaced. The table is with that change.
 
 A batch that does not fit (`mc_oom.exs`), on a device whose allocator is limited to 27.0 GB:
 
-| | plain | `recompute: true` | search |
+| | plain | default plan | search |
 | --- | --- | --- | --- |
 | dense + GELU, batch 851,968 | out of memory (27.9 GB) | out of memory (31.4 GB) | runs, 20.9 GB, 3.6 s a step |
 | encoder, batch 2,400 | out of memory (32.7 GB) | out of memory (34.0 GB) | runs, 12.6 GB, 1.5 s a step |
@@ -193,11 +197,30 @@ A batch that does not fit (`mc_oom.exs`), on a device whose allocator is limited
 
 * The plain figures are after XLA's own rematerialization, which runs when a program does not fit: at a batch of 720,896 it brings the dense model from 47.3 GB to 26.6 GB, which is why plain still runs there. It cannot compute again through a barrier, so the plan without the search, which keeps most results, runs out of memory at a batch where plain does not. The plan of the search ran at every batch tried.
 
-With the autotuner of the GPU compiler on, which is how a program is compiled unless it is turned off (three compilations of each, `mc_step.exs`): the memory changes by at most 5 MB from one compilation to the next. On the dense models and the encoder it is that of the tables above, and those programs are three to five times as fast, the plan included. On the convolutions it is lower for all three (1208.3, 805.5 and 470.1 MB) at about the same time, and dense + ReLU with weights per layer takes 687.9 MB with the search where it took 671.1 MB. The time the plan adds is about the same number of milliseconds and so a larger share: dense + GELU 20.7 ms plain, 21.8 ms with `recompute: true`, 27.7 ms with the search; encoder 9.5, 10.5 and 13.2 ms; convolutions 10.2, 10.7 and 13.3 ms; dense + ReLU with weights per layer 19.2, 19.5 and 22.2 ms.
+With the autotuner of the GPU compiler on, which is how a program is compiled unless it is turned off (three compilations of each, `mc_step.exs`): the memory changes by at most 5 MB from one compilation to the next. On the dense models and the encoder it is that of the tables above, and those programs are three to five times as fast, the plan included. On the convolutions it is lower for all three (1208.3, 805.5 and 470.1 MB) at about the same time, and dense + ReLU with weights per layer takes 687.9 MB with the search where it took 671.1 MB. The time the plan adds is about the same number of milliseconds and so a larger share: dense + GELU 20.7 ms plain, 21.8 ms with the default plan, 27.7 ms with the search; encoder 9.5, 10.5 and 13.2 ms; convolutions 10.2, 10.7 and 13.3 ms; dense + ReLU with weights per layer 19.2, 19.5 and 22.2 ms.
 
 Training (`mc_train.exs`): 300 steps of gradient descent from the same weights, plain and with the plan of the search. The loss differs by at most 1.2e-7 relative at any step on the host, by nothing on the dense model on CUDA, and by 6.4e-7 on the encoder on CUDA.
 
 Random programs (`mc_fuzz.exs`): 1,150 programs of 4 to 13 operations (products, element-wise operations, a row computed from a weight, a product of two activations), each with seven lists of options under the evaluator, under EXLA, and under EXLA looking for products and outputs by itself; 1,000 on the host client and 150 on CUDA. Of the 24,150 gradients none differs from the plain one by more than 2.6e-6 relative. The plans with a budget of zero have 3,527 barriers between them. The programs have no `cond`, `while` or vectorized tensor, which the test files cover.
+
+## Two other ways to hold less
+
+Both are bench scripts with gradients written by hand, and neither changes the planner. The tables are in `HISTORY.md`.
+
+**A schedule for the gradient of `while`** (`mc_while.exs`). The rule in `Nx.Defn.Grad` keeps one state and computes the others again from the first, so its time grows with the square of the number of steps: 64 dense + GELU steps on CUDA take 18.1 s where the unrolled layers take 0.51 s. Written by hand with nested loops:
+
+| 64 steps, CUDA | memory | time |
+| --- | --- | --- |
+| unrolled | 16928.2 MB | 514 ms |
+| the rule | 826.3 MB | 18134 ms |
+| the rule's schedule, as nested loops | 541.1 MB | 3108 ms |
+| one state in 8 kept, the rest computed again | 1497.4 MB | 880 ms |
+| one state in 8 kept, a buffer for each segment | 2571.1 MB | 687 ms |
+| every state kept | 9013.6 MB | 614 ms |
+
+Keeping one state in K and computing the rest again works without knowing the number of steps before the loop runs. It would be a change to the gradient of `while` on its own.
+
+**Reversible layers** (`mc_reversible.exs`). With layers whose input can be computed from their output, the gradient holds nothing of the forward pass: 420.5 MB at 16 and at 32 layers on CUDA where plain takes 4228.9 and 8523.9 MB and the search 2215.6 and 4363.1 MB, for 30% more time than plain, and with no barrier. The error of computing an input back grows with each layer: with the weights of the benchmark the gradient of 32 layers is wrong on CUDA, and with weights a third the size it is exact to 7e-6. It is a way to build a model, not something a plan can do to code written otherwise.
 
 ## Two programs in place of one
 
@@ -221,13 +244,12 @@ Two programs take more than one in the four cases. What is kept is an argument o
 * Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures one candidate, with the default copies and marks. A candidate with shared copies or without marks, or in a start that measures badly at its lowest estimate, is not reached. None of those took the least on the three models here.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient. A fix for main is proposed separately.
-* A block with a `dot` or a `conv` in its body is kept whole. Only a block of element-wise operations is computed again.
-* Without the search the plan can take more than plain on CUDA, and near the limit of the device it stops XLA's own rematerialization. Whether `recompute: true` should exist without a search is open.
+* A plan that is not searched for, such as `recompute: []`, can take more than plain on CUDA, and near the limit of the device it stops XLA's own rematerialization.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * There are two entry points, a separate function and a compiler option. Which to keep is open.
 
 ## Tests
 
-46 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with a `cond`, with a block, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 7 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients, one of which checks that no product of a planned `cond` is compiled outside of its `if`.
+46 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with a `cond`, with a block, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 13 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 7 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients, one of which checks that no product of a planned `cond` is compiled outside of its `if`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

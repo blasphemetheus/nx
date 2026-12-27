@@ -502,6 +502,58 @@ The first run of models built with Axon gained less than the ones written by han
 
 Axon's activations are `Nx.block`s, and the planner lists a block with the operations it never computes again. The next layer's gradient reads the block's result, so it was kept next to the `dot` the block read. The gradient of a block already goes through its body, applied to the block's arguments. The planner now does the same before the gradient is taken, for a block whose body has only element-wise operations, reductions and views. With it the first two rows take 1224.7 MB, and the search goes from 1342.2 to 687.9 MB on the CUDA dense model and from 677.2 to 475.8 MB on the convolutions.
 
+## Searching when the function is compiled
+
+`recompute: true` was the default plan, which on CUDA can take more than plain, and `EXLA.Defn.Recompute.search/3` had to be called first for anything better. EXLA compiles a function when it is first called, with the shapes in hand, so the search moved there: `recompute: true` and `recompute: {:search, options}` search, and a list of options is one plan. The search measures the plain gradient too and leaves a gradient plain when no plan takes less. `search/3` is the same search with its result returned.
+
+The first search traced the function with another compiler to list the candidates. It now traces it for EXLA, which matters since a compiler says which blocks it runs itself (`__runs_block__/1`): the planner replaces every other block by its body, not only those of element-wise operations.
+
+## Schedules for the gradient of `while`
+
+The gradient of `while` keeps one state and computes each of the others again from the first, in one loop that selects at each turn between a step of the function and a step of the gradient. `mc_while.exs` writes the backward loop by hand for dense + GELU layers, with nested loops and other choices of what is kept. CUDA, batch 32,768, one state 134.2 MB:
+
+| steps | unrolled | the rule | keep all | one in K, a buffer per segment | one in K, computed again | one, computed again |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 (K 4) | 2030.0 MB, 61 ms | 591.4 MB, 301 ms | 1480.6 MB, 75 ms | 1212.2 MB, 83 ms | 679.5 MB, 88 ms | 541.1 MB, 108 ms |
+| 16 (K 4) | 4177.5 MB, 125 ms | 625.0 MB, 1128 ms | 2554.3 MB, 151 ms | 1480.6 MB, 167 ms | 947.9 MB, 178 ms | 541.1 MB, 295 ms |
+| 32 (K 8) | 8338.3 MB, 255 ms | 692.1 MB, 4445 ms | 4701.8 MB, 304 ms | 2017.5 MB, 340 ms | 947.9 MB, 437 ms | 541.1 MB, 909 ms |
+| 64 (K 8) | 16928.2 MB, 514 ms | 826.3 MB, 18134 ms | 9013.6 MB, 614 ms | 2571.1 MB, 687 ms | 1497.4 MB, 880 ms | 541.1 MB, 3108 ms |
+
+Host, batch 4096, one state 16.8 MB:
+
+| steps | unrolled | the rule | keep all | one in K, a buffer per segment | one in K, computed again | one, computed again |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 (K 4) | 432.0 MB, 118 ms | 138.4 MB, 556 ms | 201.3 MB, 142 ms | 167.8 MB, 163 ms | 92.3 MB, 160 ms | 75.5 MB, 212 ms |
+| 16 (K 4) | 868.2 MB, 241 ms | 205.5 MB, 2402 ms | 335.5 MB, 276 ms | 201.3 MB, 313 ms | 125.8 MB, 316 ms | 75.5 MB, 625 ms |
+| 32 (K 8) | 1740.6 MB, 486 ms | 339.7 MB, 12585 ms | 604.0 MB, 537 ms | 268.4 MB, 621 ms | 125.8 MB, 824 ms | 75.5 MB, 2086 ms |
+| 64 (K 8) | 3485.5 MB, 999 ms | not run | 1140.9 MB, 1065 ms | 335.5 MB, 1227 ms | 192.9 MB, 1647 ms | not run |
+
+* The last column keeps what the rule keeps and is 3 to 6 times as fast, in less memory. So most of the rule's time is not the schedule: its one loop computes a step of the function and a step of the gradient at every turn and selects one.
+* XLA updates a buffer carried by a loop in place. Keeping every state takes 20% more time than the unrolled program and half its memory, and less than half on the host.
+* One state in K with a buffer per segment is within 35% of the unrolled time at 15% of its memory at 64 steps. One in K computed again needs no second buffer and works when the number of steps is not known before the loop runs, at 70% more time than unrolled.
+* The gradients written by hand differ from the unrolled one by up to 6.5e-5 of the largest entry at 64 steps on CUDA at the default precision, and by 2e-7 on the host.
+
+None of this is in the gradient rule. It would be a change to `Nx.Defn.Grad` on its own.
+
+## Reversible layers
+
+`mc_reversible.exs` has layers whose input can be computed from their output (`y1 = x1 + F(x2)`, `y2 = x2 + G(y1)`, with `F` and `G` dense + GELU), and a gradient written by hand that starts from the last output and computes each input back. CUDA, batch 32,768, activations of one layer 134.2 MB:
+
+| layers | plain | search | reversible | gradient differs by | input computed back is off by |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 2098.2 MB, 59 ms | 1158.7 MB, 66 ms | 436.2 MB, 78 ms | 4.2e-6 | 0.004 |
+| 16 | 4228.9 MB, 120 ms | 2215.6 MB, 135 ms | 420.5 MB, 157 ms | 3.5e-5 | 0.10 |
+| 32 | 8523.9 MB, 244 ms | 4363.1 MB, 291 ms | 420.5 MB, 318 ms | 0.72 | 230 |
+| 32, `precision: :highest` | 8523.9 MB, 398 ms | 4363.1 MB, 462 ms | 420.5 MB, 557 ms | 6.9e-4 | 0.70 |
+| 32, weights a third the size | 8523.9 MB, 242 ms | 4363.1 MB, 291 ms | 420.5 MB, 318 ms | 7.3e-6 | 6.9e-4 |
+
+Host, batch 4096: 8 layers 410.0 MB and 99 ms plain, 152.0 MB and 101 ms with the search, 75.5 MB and 88 ms reversible; 32 layers 1668.3 MB and 392 ms, 554.7 MB and 512 ms, 125.8 MB and 355 ms, with a gradient off by 1.6e-3 (2.3e-7 with the smaller weights).
+
+* The memory does not grow with the number of layers, and it takes 30% more time than plain on CUDA and less than plain on the host.
+* No barrier is needed. The input computed back is another expression than the input the forward pass had, so the compiler has nothing to merge. With a barrier around each layer it takes 150 MB more.
+* The error of computing an input back grows with every layer, by a factor that depends on the weights. With these weights 32 layers on CUDA give a wrong gradient, at the default precision of products on the GPU and less so at the highest. With weights a third the size the same depth is exact to 7e-6. A model has to be built for this, and it is a choice of the model, not something a plan can make for code that was not written this way.
+* The search gains less on this model than on a plain stack of layers (it leaves half), since each layer's sum is read by the next two.
+
 ## Not done
 
 * No EXLA test in the suite. EXLA is covered only by the gradient comparison in the benchmark.
