@@ -4520,6 +4520,73 @@ defmodule Nx.Defn.GradTest do
         assert_equal(result, 1)
       end
     end
+
+    defn residual_layers_via_while(weights, input, opts \\ []) do
+      {out, _, _} =
+        while {out = input, weights, i = 0}, i < opts[:steps] do
+          {out + Nx.tanh(Nx.dot(out, weights[i])) / 4, weights, i + 1}
+        end
+
+      Nx.sum(out)
+    end
+
+    test "computes gradient for more iterations than states are kept" do
+      input = Nx.cos(Nx.iota({2, 3}, type: :f32, names: [:batch, :feature]))
+
+      # The gradient keeps the states of 8 iterations. With 9, 20 and 23
+      # iterations they are 2 and 3 apart, and the last run is shorter.
+      for steps <- [8, 9, 20, 23] do
+        weights = Nx.sin(Nx.iota({steps, 3, 3}, type: :f32))
+
+        unrolled = fn weights ->
+          Enum.reduce(0..(steps - 1), input, fn i, out ->
+            Nx.add(out, Nx.divide(Nx.tanh(Nx.dot(out, weights[i])), 4))
+          end)
+          |> Nx.sum()
+        end
+
+        expected = Nx.Defn.grad(weights, unrolled)
+        assert Nx.to_number(Nx.reduce_min(Nx.reduce_max(Nx.abs(expected), axes: [1, 2]))) > 0.01
+
+        assert_all_close(
+          Nx.Defn.grad(weights, &residual_layers_via_while(&1, input, steps: steps)),
+          expected
+        )
+      end
+    end
+
+    defn tenth_power_via_while(x) do
+      {acc, _, _} =
+        while {acc = Nx.tensor(1.0, type: :f32), i = 0, x = x}, Nx.less(i, 10) do
+          {acc * x, i + 1, x}
+        end
+
+      acc
+    end
+
+    defn grad_grad_tenth_power_via_while(x) do
+      grad(x, fn x -> grad(x, &tenth_power_via_while/1) end)
+    end
+
+    test "computes the second gradient for more iterations than states are kept" do
+      # The second derivative of x^10 is 90 * x^8.
+      assert_all_close(grad_grad_tenth_power_via_while(Nx.tensor(1.5)), 90 * 1.5 ** 8)
+    end
+
+    defn grad_while_never_runs(t, limit) do
+      grad(t, fn t ->
+        {t, _} =
+          while {t, limit}, Nx.sum(t) > limit do
+            {t, limit}
+          end
+
+        Nx.sum(t * t)
+      end)
+    end
+
+    test "computes gradient when the body changes nothing" do
+      assert_equal(grad_while_never_runs(Nx.tensor([1.0, 2.0]), 5.0), Nx.tensor([2.0, 4.0]))
+    end
   end
 
   describe "axes" do

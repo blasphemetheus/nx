@@ -492,9 +492,12 @@ defmodule Nx.Defn.Grad do
         {gs, grad_args, pos_after_grads, grad_body}
       end
 
-    # Reverse-mode through while must apply body VJPs from last iteration to first.
-    # We rematerialize each intermediate state from `initial` (O(n²) time, O(1)
-    # extra memory) so the graph stays EXLA-compatible without a dynamic stack.
+    # Reverse-mode through while must apply body VJPs from last iteration to first,
+    # and each of them needs the state its iteration started from. The number of
+    # iterations is only known when the loop runs, so the states cannot all be
+    # kept. We count the iterations, run the loop again keeping the states of a
+    # fixed number of evenly spaced iterations, and compute every other state
+    # again from the closest one kept before it.
     zero = Expr.tensor(0)
     index_arg = Expr.parameter(zero, arg_context, n_args)
 
@@ -507,39 +510,90 @@ defmodule Nx.Defn.Grad do
         {body, Nx.add(index_arg, 1)}
       )
 
-    # Carry: {s, g, k, j, s0}. Keep {arg, grad_args} at the front so existing
-    # parameter positions stay valid; append {k, j, s0} with fresh parameters.
+    slots = Application.get_env(:nx, :while_grad_checkpoints, 8)
+    spacing = stop_grad(Nx.max(Nx.quotient(Nx.add(n, slots - 1), slots), 1))
+
+    flatten_arg = Composite.flatten_list([arg])
+    flatten_body = Composite.flatten_list([body])
+
+    # An entry the body returns as it received it is the same in every state.
+    kept? = Enum.zip_with(flatten_arg, flatten_body, &(&1.data.id != &2.data.id))
+
+    buffers =
+      for {state, true} <- Enum.zip(flatten_arg, kept?) do
+        Nx.broadcast(Nx.as_type(zero, state.type), Tuple.insert_at(state.shape, 0, slots))
+      end
+
+    # The second forward loop. Carry: {state, index, count, spacing, buffers}.
+    count_arg = Expr.parameter(n, arg_context, n_args + 1)
+    spacing_arg = Expr.parameter(spacing, arg_context, n_args + 2)
+    buffer_args = while_parameters(buffers, arg_context, n_args + 3)
+    starts_run? = Nx.equal(Nx.remainder(index_arg, spacing_arg), 0)
+    slot = stop_grad(Nx.quotient(index_arg, spacing_arg))
+
+    written =
+      for {state, true} <- Enum.zip(flatten_arg, kept?), reduce: {[], buffer_args} do
+        {written, [buffer | buffer_args]} ->
+          start = [slot | List.duplicate(0, Nx.rank(state))]
+          lengths = [1 | Tuple.to_list(state.shape)]
+          state = Nx.reshape(state, List.to_tuple(lengths))
+          state = Nx.select(starts_run?, state, Nx.slice(buffer, start, lengths))
+          {[Nx.put_slice(buffer, start, state) | written], buffer_args}
+      end
+      |> elem(0)
+      |> Enum.reverse()
+
+    {_, _, _, _, buffers} =
+      Expr.while(
+        {initial, zero, n, spacing, List.to_tuple(buffers)},
+        context,
+        {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
+        Nx.less(index_arg, count_arg),
+        {body, Nx.add(index_arg, 1), count_arg, spacing_arg, List.to_tuple(written)}
+      )
+
+    # The reverse loop. Carry: {state, g, k, j, spacing, buffers}, where k
+    # iterations are left to differentiate and state is the state of iteration
+    # j. Keep {arg, grad_args} at the front so existing parameter positions
+    # stay valid.
     k_arg = Expr.parameter(n, arg_context, pos_after_grads)
     j_arg = Expr.parameter(zero, arg_context, pos_after_grads + 1)
+    spacing_arg = Expr.parameter(spacing, arg_context, pos_after_grads + 2)
+    buffer_args = while_parameters(Tuple.to_list(buffers), arg_context, pos_after_grads + 3)
 
-    {s0_arg, _} =
-      Composite.traverse(initial, pos_after_grads + 2, fn t, pos ->
-        {Expr.parameter(t, arg_context, pos), pos + 1}
-      end)
+    {last, last_index} =
+      kept_state(flatten_initial, kept?, Tuple.to_list(buffers), Nx.subtract(n, 1), spacing)
+
+    {previous, previous_index} =
+      kept_state(flatten_arg, kept?, buffer_args, Nx.subtract(k_arg, 2), spacing_arg)
 
     remat? = Nx.less(j_arg, Nx.subtract(k_arg, 1))
     grad_args_tuple = List.to_tuple(grad_args)
-    grad_body_tuple = List.to_tuple(grad_body)
 
     # A turn either takes one step of the body or one step of its gradient,
     # and a cond runs only the one it takes.
     {state, state_grads} =
-      Expr.cond([{remat?, {body, grad_args_tuple}}], {s0_arg, grad_body_tuple})
+      Expr.cond(
+        [{remat?, {List.to_tuple(flatten_body), grad_args_tuple}}],
+        {List.to_tuple(previous), List.to_tuple(grad_body)}
+      )
 
     reverse_body =
       {
         state,
         state_grads,
         Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
-        Nx.select(remat?, Nx.add(j_arg, 1), zero),
-        s0_arg
+        Nx.select(remat?, Nx.add(j_arg, 1), previous_index),
+        spacing_arg,
+        List.to_tuple(buffer_args)
       }
 
-    {_s, while_gs, _k, _j, _s0} =
+    {_state, while_gs, _k, _j, _spacing, _buffers} =
       Expr.while(
-        {initial, List.to_tuple(gs), n, zero, initial},
+        {List.to_tuple(last), List.to_tuple(gs), n, last_index, spacing, buffers},
         context,
-        {arg, grad_args_tuple, k_arg, j_arg, s0_arg},
+        {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg, spacing_arg,
+         List.to_tuple(buffer_args)},
         Nx.greater(k_arg, 0),
         reverse_body
       )
@@ -672,6 +726,36 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(:cond, [_, last]), do: last
   defp tuple_primal(:io_call, [tensor_expr | _]), do: tensor_expr
   defp tuple_primal(_, _), do: nil
+
+  defp stop_grad(expr), do: Expr.metadata(expr, %{stop_grad: true, inspect: :stop_grad})
+
+  defp while_parameters(tensors, context, pos) do
+    tensors
+    |> Enum.with_index(pos)
+    |> Enum.map(fn {tensor, pos} -> Expr.parameter(tensor, context, pos) end)
+  end
+
+  # The state the gradient of a while starts the iteration `index` from: the
+  # closest state kept at or before it, and the iteration that state belongs to.
+  defp kept_state(states, kept?, buffers, index, spacing) do
+    slot = stop_grad(Nx.quotient(Nx.max(index, 0), spacing))
+
+    {states, []} =
+      states
+      |> Enum.zip(kept?)
+      |> Enum.map_reduce(buffers, fn
+        {state, true}, [buffer | buffers] ->
+          start = [slot | List.duplicate(0, Nx.rank(state))]
+          lengths = [1 | Tuple.to_list(state.shape)]
+          kept = buffer |> Nx.slice(start, lengths) |> Nx.reshape(state.shape, names: state.names)
+          {kept, buffers}
+
+        {state, false}, buffers ->
+          {state, buffers}
+      end)
+
+    {states, Nx.multiply(slot, spacing)}
+  end
 
   ## Gradients
 
