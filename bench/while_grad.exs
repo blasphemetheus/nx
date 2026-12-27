@@ -1,8 +1,8 @@
 # The gradient of dense + GELU layers run by a `while`, with the backward
 # loop written by hand under different schedules of what it keeps:
 #
-#   rule       Nx.Defn.value_and_grad/2 over the loop: keeps one state and
-#              computes each of the others again from the first
+#   rule_N     Nx.Defn.value_and_grad/2 over the loop, keeping the states of
+#              N evenly spaced iterations, for each N in SLOTS
 #   unrolled   the same layers without a loop
 #   keep_all   the forward loop writes every state to a buffer
 #   segments   it writes one state in K, and the backward loop computes the
@@ -15,8 +15,8 @@
 #
 # Usage, from exla/: mix run ../bench/while_grad.exs STEPS K BATCH
 # (K divides STEPS)
-# Env: BENCH_CLIENT (host|cuda), WIDTH (default 1024), SKIP (names to skip,
-# separated by commas)
+# Env: BENCH_CLIENT (host|cuda), WIDTH (default 1024), SLOTS (default 8),
+# SKIP (names to skip); SLOTS and SKIP are separated by commas
 defmodule Loop do
   import Nx.Defn
 
@@ -97,7 +97,9 @@ defmodule Loop do
              s = opts[:count] - 1},
             s >= 0 do
         first = kept[s]
-        states = Nx.put_slice(Nx.broadcast(0.0, stacked(k, first)), [0, 0, 0], Nx.new_axis(first, 0))
+
+        states =
+          Nx.put_slice(Nx.broadcast(0.0, stacked(k, first)), [0, 0, 0], Nx.new_axis(first, 0))
 
         {_, states, _, _, _} =
           while {x = first, states, w, s, j = 1}, j < k do
@@ -170,19 +172,31 @@ end
 width = String.to_integer(System.get_env("WIDTH", "1024"))
 client = String.to_atom(System.get_env("BENCH_CLIENT", "host"))
 Nx.default_backend({EXLA.Backend, client: client})
-rand = fn shape, seed, scale -> Nx.Random.key(seed) |> Nx.Random.normal(0.0, scale, shape: shape, type: :f32) |> elem(0) end
+
+rand = fn shape, seed, scale ->
+  Nx.Random.key(seed) |> Nx.Random.normal(0.0, scale, shape: shape, type: :f32) |> elem(0)
+end
+
 w = rand.({n, width, width}, 1, 0.03)
 x = rand.({batch, width}, 2, 1.0)
 opts = [n: n, k: k, count: div(n, k)]
 mb = &Float.round(&1 / 1.0e6, 1)
 
-IO.puts("== #{n} steps, k #{k}, batch #{batch}, width #{width}, #{client}; one state is #{mb.(batch * width * 4)} MB")
+IO.puts(
+  "== #{n} steps, k #{k}, batch #{batch}, width #{width}, #{client}; one state is #{mb.(batch * width * 4)} MB"
+)
+
 {_, reference} = EXLA.jit(&Loop.unrolled(&1, &2, opts), client: client).(w, x)
 scale = reference |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()
 
+slots = System.get_env("SLOTS", "8") |> String.split(",") |> Enum.map(&String.to_integer/1)
+
+# The option is not read by the function. It makes each a different function
+# to compile.
+rules = for count <- slots, do: {:"rule_#{count}", &Loop.rule(&1, &2, [slots: count] ++ opts)}
+
 variants = [
   unrolled: &Loop.unrolled(&1, &2, opts),
-  rule: &Loop.rule(&1, &2, opts),
   keep_all: &Loop.keep_all(&1, &2, opts),
   segments: &Loop.segments(&1, &2, opts),
   fixed: &Loop.fixed(&1, &2, opts),
@@ -193,12 +207,21 @@ variants = [
 
 skip = System.get_env("SKIP", "") |> String.split(",", trim: true) |> Enum.map(&String.to_atom/1)
 
-for {name, step} <- variants, name not in skip do
-  bytes = EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], client: client)).temp_size_in_bytes
+for {name, step} <- rules ++ variants, name not in skip do
+  with "rule_" <> count <- Atom.to_string(name) do
+    Application.put_env(:nx, :while_grad_checkpoints, String.to_integer(count))
+  end
+
+  bytes =
+    EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], client: client)).temp_size_in_bytes
+
   jit = EXLA.jit(step, client: client)
   {_, grad} = jit.(w, x)
   diff = (Nx.subtract(grad, reference) |> Nx.abs() |> Nx.reduce_max() |> Nx.to_number()) / scale
   times = for _ <- 1..5, do: elem(:timer.tc(fn -> jit.(w, x) |> elem(0) |> Nx.to_number() end), 0)
   ms = times |> Enum.sort() |> Enum.at(2) |> Kernel./(1000) |> Float.round(1)
-  IO.puts("#{name}: #{mb.(bytes)} MB, #{ms} ms, gradient differs from unrolled by #{Float.round(diff, 8)} of its largest entry")
+
+  IO.puts(
+    "#{name}: #{mb.(bytes)} MB, #{ms} ms, gradient differs from unrolled by #{Float.round(diff, 8)} of its largest entry"
+  )
 end
