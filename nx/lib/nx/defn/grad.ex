@@ -543,14 +543,135 @@ defmodule Nx.Defn.Grad do
       |> elem(0)
       |> Enum.reverse()
 
-    {_, _, _, _, buffers} =
-      Expr.while(
-        {initial, zero, n, spacing, List.to_tuple(buffers)},
-        context,
-        {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
-        Nx.less(index_arg, count_arg),
-        {body, Nx.add(index_arg, 1), count_arg, spacing_arg, List.to_tuple(written)}
-      )
+    {n, spacing, buffers} =
+      case System.get_env("WG_WRITE", "select") do
+        "single" ->
+          # One forward loop counts the iterations and writes the states. It
+          # starts with the states 1 apart. When the buffers are full it keeps
+          # every other state and doubles the spacing.
+          spacing_arg = Expr.parameter(zero, arg_context, n_args + 1)
+          buffer_args = while_parameters(buffers, arg_context, n_args + 2)
+          full? = Nx.equal(index_arg, Nx.multiply(spacing_arg, slots))
+
+          every_other =
+            Nx.tensor(for slot <- 0..(slots - 1), do: if(slot < div(slots + 1, 2), do: 2 * slot, else: slot))
+
+          thinned = Enum.map(buffer_args, &Nx.take(&1, every_other, axis: 0))
+
+          {thinned, spacing_now} =
+            Expr.cond(
+              [{full?, {List.to_tuple(thinned), Nx.multiply(spacing_arg, 2)}}],
+              {List.to_tuple(buffer_args), spacing_arg}
+            )
+
+          starts_run? = Nx.equal(Nx.remainder(index_arg, spacing_now), 0)
+          slot = stop_grad(Nx.quotient(index_arg, spacing_now))
+
+          written =
+            for {state, true} <- Enum.zip(flatten_arg, kept?),
+                reduce: {[], Tuple.to_list(thinned)} do
+              {written, [buffer | buffer_args]} ->
+                start = [slot | List.duplicate(0, Nx.rank(state))]
+                lengths = [1 | Tuple.to_list(state.shape)]
+                state = Nx.reshape(state, List.to_tuple(lengths))
+                state = Nx.select(starts_run?, state, Nx.slice(buffer, start, lengths))
+                {[Nx.put_slice(buffer, start, state) | written], buffer_args}
+            end
+            |> elem(0)
+            |> Enum.reverse()
+
+          {_, n, spacing, buffers} =
+            Expr.while(
+              {initial, zero, Nx.add(zero, 1), List.to_tuple(buffers)},
+              context,
+              {arg, index_arg, spacing_arg, List.to_tuple(buffer_args)},
+              condition,
+              {body, Nx.add(index_arg, 1), spacing_now, List.to_tuple(written)}
+            )
+
+          {n, stop_grad(spacing), buffers}
+
+        "select" ->
+          {_, _, _, _, buffers} =
+            Expr.while(
+              {initial, zero, n, spacing, List.to_tuple(buffers)},
+              context,
+              {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
+              Nx.less(index_arg, count_arg),
+              {body, Nx.add(index_arg, 1), count_arg, spacing_arg, List.to_tuple(written)}
+            )
+
+          {n, spacing, buffers}
+
+        "cond" ->
+          written =
+            for {state, true} <- Enum.zip(flatten_arg, kept?), reduce: {[], buffer_args} do
+              {written, [buffer | buffer_args]} ->
+                start = [slot | List.duplicate(0, Nx.rank(state))]
+                state = Nx.reshape(state, Tuple.insert_at(state.shape, 0, 1))
+                {[Nx.put_slice(buffer, start, state) | written], buffer_args}
+            end
+            |> elem(0)
+            |> Enum.reverse()
+
+          written =
+            Expr.cond([{starts_run?, List.to_tuple(written)}], List.to_tuple(buffer_args))
+
+          {_, _, _, _, buffers} =
+            Expr.while(
+              {initial, zero, n, spacing, List.to_tuple(buffers)},
+              context,
+              {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
+              Nx.less(index_arg, count_arg),
+              {body, Nx.add(index_arg, 1), count_arg, spacing_arg, written}
+            )
+
+          {n, spacing, buffers}
+
+        "nested" ->
+          # An outer loop over the runs writes the state a run starts from
+          # and an inner loop takes the steps of the run.
+          runs = {:while, make_ref()}
+          run_states = while_parameters(flatten_initial, runs, 0)
+          run_arg = Expr.parameter(zero, runs, n_args)
+          run_count_arg = Expr.parameter(n, runs, n_args + 1)
+          run_spacing_arg = Expr.parameter(spacing, runs, n_args + 2)
+          run_buffer_args = while_parameters(buffers, runs, n_args + 3)
+          first = Nx.multiply(run_arg, run_spacing_arg)
+
+          written =
+            for {state, true} <- Enum.zip(run_states, kept?), reduce: {[], run_buffer_args} do
+              {written, [buffer | buffer_args]} ->
+                start = [stop_grad(run_arg) | List.duplicate(0, Nx.rank(state))]
+                state = Nx.reshape(state, Tuple.insert_at(state.shape, 0, 1))
+                {[Nx.put_slice(buffer, start, state) | written], buffer_args}
+            end
+            |> elem(0)
+            |> Enum.reverse()
+
+          {run_end, _, _} =
+            Expr.while(
+              {List.to_tuple(run_states), first,
+               Nx.min(Nx.add(first, run_spacing_arg), run_count_arg)},
+              runs,
+              {arg, index_arg, count_arg},
+              Nx.less(index_arg, count_arg),
+              {body, Nx.add(index_arg, 1), count_arg}
+            )
+
+          {_, _, _, _, buffers} =
+            Expr.while(
+              {List.to_tuple(flatten_initial), zero, n, spacing, List.to_tuple(buffers)},
+              context,
+              {List.to_tuple(run_states), run_arg, run_count_arg, run_spacing_arg,
+               List.to_tuple(run_buffer_args)},
+              Nx.less(first, run_count_arg),
+              {run_end, Nx.add(run_arg, 1), run_count_arg, run_spacing_arg,
+               List.to_tuple(written)}
+            )
+
+          {n, spacing, buffers}
+      end
 
     # The reverse loop. Carry: {state, g, k, j, spacing, buffers}, where k
     # iterations are left to differentiate and state is the state of iteration
@@ -588,15 +709,79 @@ defmodule Nx.Defn.Grad do
         List.to_tuple(buffer_args)
       }
 
-    {_state, while_gs, _k, _j, _spacing, _buffers} =
-      Expr.while(
-        {List.to_tuple(last), List.to_tuple(gs), n, last_index, spacing, buffers},
-        context,
-        {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg, spacing_arg,
-         List.to_tuple(buffer_args)},
-        Nx.greater(k_arg, 0),
-        reverse_body
-      )
+    while_gs =
+      case System.get_env("WG_REVERSE", "flat") do
+        "flat" ->
+          {_state, while_gs, _k, _j, _spacing, _buffers} =
+            Expr.while(
+              {List.to_tuple(last), List.to_tuple(gs), n, last_index, spacing, buffers},
+              context,
+              {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg, spacing_arg,
+               List.to_tuple(buffer_args)},
+              Nx.greater(k_arg, 0),
+              reverse_body
+            )
+
+          while_gs
+
+        "nested" ->
+          # An outer loop over the runs, last to first, reads the state a run
+          # starts from. An inner loop differentiates the iterations of the
+          # run, computing each state again from that one.
+          runs = {:while, make_ref()}
+          run_grads = while_parameters(gs, runs, 0)
+          left_arg = Expr.parameter(zero, runs, n_args)
+          run_count_arg = Expr.parameter(n, runs, n_args + 1)
+          run_spacing_arg = Expr.parameter(spacing, runs, n_args + 2)
+          run_buffers = Tuple.to_list(buffers)
+          run_buffer_args = while_parameters(run_buffers, runs, n_args + 3)
+          fixed = for {state, false} <- Enum.zip(flatten_initial, kept?), do: state
+          fixed_args = while_parameters(fixed, runs, n_args + 3 + length(run_buffers))
+
+          {run_states, []} =
+            Enum.map_reduce(Enum.zip(flatten_initial, kept?), fixed_args, fn
+              {state, true}, fixed_args -> {state, fixed_args}
+              {_state, false}, [fixed | fixed_args] -> {fixed, fixed_args}
+            end)
+
+          first = Nx.multiply(Nx.subtract(left_arg, 1), run_spacing_arg)
+          {start, _} = kept_state(run_states, kept?, run_buffer_args, first, run_spacing_arg)
+          run_length = Nx.subtract(Nx.min(Nx.add(first, run_spacing_arg), run_count_arg), first)
+
+          start_args = while_parameters(start, arg_context, pos_after_grads + 2)
+
+          {state, state_grads} =
+            Expr.cond(
+              [{remat?, {List.to_tuple(flatten_body), grad_args_tuple}}],
+              {List.to_tuple(start_args), List.to_tuple(grad_body)}
+            )
+
+          {_state, run_gs, _k, _j, _start} =
+            Expr.while(
+              {List.to_tuple(start), List.to_tuple(run_grads), run_length, zero,
+               List.to_tuple(start)},
+              runs,
+              {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg,
+               List.to_tuple(start_args)},
+              Nx.greater(k_arg, 0),
+              {state, state_grads, Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
+               Nx.select(remat?, Nx.add(j_arg, 1), zero), List.to_tuple(start_args)}
+            )
+
+          {while_gs, _left, _count, _spacing, _buffers, _fixed} =
+            Expr.while(
+              {List.to_tuple(gs), stop_grad(Nx.quotient(Nx.add(n, Nx.subtract(spacing, 1)), spacing)),
+               n, spacing, buffers, List.to_tuple(fixed)},
+              context,
+              {List.to_tuple(run_grads), left_arg, run_count_arg, run_spacing_arg,
+               List.to_tuple(run_buffer_args), List.to_tuple(fixed_args)},
+              Nx.greater(left_arg, 0),
+              {run_gs, Nx.subtract(left_arg, 1), run_count_arg, run_spacing_arg,
+               List.to_tuple(run_buffer_args), List.to_tuple(fixed_args)}
+            )
+
+          while_gs
+      end
 
     # Now set the computed gradients for each input.
     {grads, []} =
