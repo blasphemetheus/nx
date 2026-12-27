@@ -80,9 +80,12 @@ defmodule Nx.Defn.Recompute do
   end
 
   # One list of options for each gradient of the function, in the order
-  # the gradients start.
+  # the gradients start, or `false` for a gradient left as it is.
   def transform(to_grad, fun, transform, {:each, each}) do
-    transform(to_grad, fun, transform, Enum.at(each, index(), []))
+    case Enum.at(each, index(), []) do
+      false -> Nx.Defn.Grad.transform(to_grad, fun, transform, & &1)
+      opts -> transform(to_grad, fun, transform, opts)
+    end
   end
 
   def transform(to_grad, fun, transform, opts) do
@@ -105,10 +108,39 @@ defmodule Nx.Defn.Recompute do
     {if(mark?.(:mark_value) and is_struct(value, T), do: early(value), else: value), gradients}
   end
 
-  # A block is one operation to the plan, which keeps its result whole. One
-  # made only of element-wise operations and reductions, such as an
-  # activation, is replaced by its body before the gradient is taken, so
-  # that the gradient can compute it again from what the block read.
+  @doc false
+  # What the gradients being traced are planned with: the `:recompute`
+  # option of the compiler, unless `planned/2` set another.
+  def options() do
+    case Process.get({__MODULE__, :options}) do
+      {:ok, options} -> options
+      nil -> Nx.Defn.Compiler.options()[:recompute]
+    end
+  end
+
+  @doc false
+  # Runs `fun`, which traces a function, with `options` in place of the
+  # `:recompute` option the function is compiled with. A compiler that
+  # searches for a plan traces the function once for each candidate.
+  def planned(options, fun) do
+    previous = Process.put({__MODULE__, :options}, {:ok, options})
+
+    try do
+      fun.()
+    after
+      if previous,
+        do: Process.put({__MODULE__, :options}, previous),
+        else: Process.delete({__MODULE__, :options})
+    end
+  end
+
+  # A block is one operation to the plan, which keeps its result whole. It
+  # is replaced by its body before the gradient is taken, so that the plan
+  # chooses among the operations inside, unless the compiler may run it
+  # with an implementation of its own. A compiler says which blocks those
+  # are. One that does not say is taken to have its own for every block
+  # but those made only of element-wise operations and reductions, such as
+  # an activation.
   defp open_blocks(expr) do
     {expr, _opened} = Composite.traverse(expr, %{}, &open_block/2)
     expr
@@ -127,24 +159,38 @@ defmodule Nx.Defn.Recompute do
           end)
 
         node = put_in(node.data.args, args)
-        node = if op == :block, do: block_body(node), else: node
+
+        {node, opened} =
+          if op == :block, do: block_body(node, opened), else: {node, opened}
+
         {node, Map.put(opened, id, node)}
     end
   end
 
   defp open_block(other, opened), do: {other, opened}
 
-  defp block_body(%T{data: %Expr{args: [struct, in_args, _expr, callback]}} = block) do
+  defp block_body(%T{data: %Expr{args: [struct, in_args, _expr, callback]}} = block, opened) do
     body = apply(callback, [struct | in_args])
 
     operands =
-      for %T{data: %Expr{id: id}} <- Composite.flatten_list(in_args), into: %{}, do: {id, true}
+      for %T{data: %Expr{id: id}} <-
+            in_args |> Enum.reject(&is_list/1) |> Composite.flatten_list(),
+          into: %{},
+          do: {id, true}
+
+    # Whether the compiler has its own implementation of the block, or
+    # nil when it does not say.
+    own? = Nx.Defn.Compiler.block?(struct)
 
     with %T{vectorized_axes: []} <- body,
-         true <- body |> collect(%{}, operands) |> Map.values() |> Enum.all?(&opens?/1) do
-      body
+         false <- own? == true,
+         true <-
+           own? == false or
+             body |> collect(%{}, operands) |> Map.values() |> Enum.all?(&opens?/1) do
+      # The body may have blocks of its own.
+      open_block(body, opened)
     else
-      _ -> block
+      _ -> {block, opened}
     end
   end
 

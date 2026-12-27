@@ -77,16 +77,17 @@ report = fn name, options ->
   IO.puts("#{name}: #{mb.(bytes.(options))} MB, #{ms} ms, loss #{hd(losses)} -> #{List.last(losses)}, differs from plain by at most #{diff}")
 end
 
-report.("recompute: true", recompute: true)
+report.("default plan", recompute: [])
 {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [data, state], client: client) end)
 candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
 IO.puts("search took #{div(us, 1000)} ms for #{candidates} candidates over #{length(found.searches)} gradients")
 report.("search", recompute: found.options)
+IO.puts("recompute: true compiles to #{mb.(bytes.(recompute: true))} MB")
 
 # Through Axon's loop, which passes the option on to the compiler.
 loop = Axon.Loop.trainer(model, loss, optimizer, log: 0)
 batches = Stream.repeatedly(fn -> data end)
-for options <- [[], [recompute: found.options]] do
+for options <- [[], [recompute: true]] do
   final = Axon.Loop.run(loop, batches, Axon.ModelState.empty(), [compiler: EXLA, client: client, iterations: 20, epochs: 1] ++ options)
   IO.puts("Axon.Loop.run #{inspect(Keyword.keys(options))}: loss after 20 iterations #{Nx.to_number(final.step_state.loss)}")
 end

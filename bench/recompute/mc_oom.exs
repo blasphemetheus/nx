@@ -44,7 +44,7 @@ run = fn name, options ->
 end
 
 run.("plain", [])
-run.("recompute: true", recompute: true)
+run.("default plan", recompute: [])
 {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client) end)
 IO.puts("search took #{div(us, 1000)} ms")
 run.("search", recompute: found.options)

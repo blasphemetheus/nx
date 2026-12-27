@@ -140,9 +140,9 @@ defmodule EXLA.Defn.ReleaseEarlyTest do
       # The gradient reads what both clauses compute, so they run before the
       # `cond`. With the plan each clause of the gradient computes its own.
       assert outside.([]) > 0
-      assert outside.(recompute: true) == 0
+      assert outside.(recompute: []) == 0
       assert outside.(recompute: [memory_budget: 0]) == 0
-      assert outside.(recompute: true, release_early: [:products, :outputs]) == 0
+      assert outside.(recompute: [], release_early: [:products, :outputs]) == 0
 
       for flag <- [Nx.tensor(1), Nx.tensor(-1)] do
         {value, grad} = EXLA.jit(gradient).(w, x, flag)

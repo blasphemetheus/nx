@@ -62,6 +62,7 @@ for model <- [:flat, :cond, :while] do
     IO.puts("#{model} #{name}: #{mb.(bytes.(options))} MB, #{ms.(options)} ms, grad diff #{diff}")
   end
   line.("plain", [])
-  line.("recompute true", recompute: true)
+  line.("default plan", recompute: [])
+  line.("recompute: true", recompute: true)
   line.("recompute budget 0", recompute: [memory_budget: 0])
 end

@@ -267,6 +267,7 @@ defmodule EXLA.Defn do
          used_inputs,
          to_computation
        ) do
+    given_options = options
     {cache, options} = Keyword.pop(options, :cache, true)
     {hooks, options} = Keyword.pop(options, :hooks, %{})
 
@@ -274,8 +275,9 @@ defmodule EXLA.Defn do
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
     {release_early, options} = Keyword.pop(options, :release_early, [:marks])
 
-    # `Nx.Defn.Grad` reads `:recompute` while the function is traced. Here
-    # it only tells one traced expression from another.
+    # The gradients traced below are planned with `:recompute`, which also
+    # tells one traced expression from another. `true` is searched for
+    # once the shapes of the arguments are known.
     {recompute, options} = Keyword.pop(options, :recompute, false)
 
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
@@ -313,6 +315,22 @@ defmodule EXLA.Defn do
             "buffer donation is not currently supported with sharded execution"
     end
 
+    search =
+      case recompute do
+        true -> []
+        {:search, search} -> search
+        _ -> nil
+      end
+
+    recompute =
+      if search do
+        found = EXLA.Defn.Recompute.__search__(key, args_key, vars, fun, search, given_options)
+        if options[:module_compilation] == :recompute, do: throw({:recompute, found})
+        found.options
+      else
+        recompute
+      end
+
     disk_key = %{
       client: client.name,
       args: args_key,
@@ -333,10 +351,12 @@ defmodule EXLA.Defn do
         end
 
       trace = fn ->
+        expr = Nx.Defn.Recompute.planned(recompute, fn -> fun.(vars) end)
+
         case release_early do
-          false -> fun.(vars)
-          true -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), [:products, :outputs])
-          kinds when is_list(kinds) -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), kinds)
+          false -> expr
+          true -> EXLA.Defn.ReleaseEarly.apply(expr, [:products, :outputs])
+          kinds when is_list(kinds) -> EXLA.Defn.ReleaseEarly.apply(expr, kinds)
         end
       end
 

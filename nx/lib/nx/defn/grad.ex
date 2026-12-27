@@ -7,10 +7,16 @@ defmodule Nx.Defn.Grad do
   # With the `:recompute` option of the compilation, the gradient keeps only
   # the results `Nx.Defn.Recompute` selects.
   def transform(to_grad, fun, transform) do
-    case Nx.Defn.Compiler.options()[:recompute] do
-      off when off in [nil, false] -> transform(to_grad, fun, transform, & &1)
-      true -> Nx.Defn.Recompute.transform(to_grad, fun, transform, [])
-      opts -> Nx.Defn.Recompute.transform(to_grad, fun, transform, opts)
+    case Nx.Defn.Recompute.options() do
+      off when off in [nil, false] ->
+        transform(to_grad, fun, transform, & &1)
+
+      # A compiler that searches for a plan has replaced these by what it found.
+      search when search == true or elem(search, 0) == :search ->
+        Nx.Defn.Recompute.transform(to_grad, fun, transform, [])
+
+      opts ->
+        Nx.Defn.Recompute.transform(to_grad, fun, transform, opts)
     end
   end
 

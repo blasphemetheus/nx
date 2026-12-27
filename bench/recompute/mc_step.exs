@@ -48,7 +48,7 @@ ms = fn options ->
 end
 IO.puts("== #{model} #{client}")
 IO.puts("plain: #{mb.(bytes.([]))} MB, #{ms.([])} ms")
-IO.puts("recompute: true: #{mb.(bytes.(recompute: true))} MB, #{ms.(recompute: true)} ms")
+IO.puts("default plan: #{mb.(bytes.(recompute: []))} MB, #{ms.(recompute: [])} ms")
 {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client) end)
 candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
 IO.puts("search: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")

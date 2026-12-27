@@ -682,7 +682,8 @@ defmodule Nx.Defn.RecomputeTest do
         )
 
       ops = fn step, options ->
-        {value, grads} = Nx.Defn.jit(step, [compiler: Nx.Defn.Debug] ++ options).(w1, w2)
+        options = Keyword.put_new(options, :compiler, Nx.Defn.Debug)
+        {value, grads} = Nx.Defn.jit(step, options).(w1, w2)
 
         [value | Tuple.to_list(grads)]
         |> Enum.reduce(%{}, &node_ids/2)
@@ -693,6 +694,26 @@ defmodule Nx.Defn.RecomputeTest do
       assert %{block: 2} = ops.(element_wise, [])
       refute is_map_key(ops.(element_wise, recompute: true), :block)
       assert %{block: 2} = ops.(with_dot, recompute: true)
+
+      # A compiler that says which blocks it runs itself has the others
+      # replaced by their bodies, whatever is in them.
+      defmodule RunsBlocks do
+        def __runs_block__(%Activation{}), do: true
+
+        def __jit__(key, vars, fun, args_list, opts),
+          do: Nx.Defn.Debug.__jit__(key, vars, fun, args_list, opts)
+      end
+
+      defmodule RunsNoBlock do
+        def __runs_block__(%Activation{}), do: false
+
+        def __jit__(key, vars, fun, args_list, opts),
+          do: Nx.Defn.Debug.__jit__(key, vars, fun, args_list, opts)
+      end
+
+      assert %{block: 2} = ops.(element_wise, recompute: true, compiler: RunsBlocks)
+      refute is_map_key(ops.(with_dot, recompute: true, compiler: RunsNoBlock), :block)
+      assert %{block: 2} = ops.(with_dot, compiler: RunsNoBlock)
 
       for step <- [element_wise, with_dot] do
         {value, {grad1, grad2}} = Nx.Defn.jit(step).(w1, w2)

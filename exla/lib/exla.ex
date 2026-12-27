@@ -576,4 +576,10 @@ defmodule EXLA do
     kinds = Keyword.get(opts, :release_early, [:marks])
     is_list(kinds) and :marks in kinds
   end
+
+  @impl true
+  def __runs_block__(%module{}) do
+    module in [Nx.Block.Take, Nx.Block.TopK, Nx.Block.FFT2, Nx.Block.IFFT2] or
+      module in [Nx.Block.RFFT, Nx.Block.IRFFT, Nx.Block.LinAlg.QR, Nx.Block.LinAlg.Eigh]
+  end
 end

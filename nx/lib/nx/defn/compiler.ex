@@ -109,9 +109,20 @@ defmodule Nx.Defn.Compiler do
   """
   @callback __early__(keyword) :: boolean
 
+  @doc """
+  Receives the struct of a block and returns whether the compiler may run
+  the block with an implementation of its own, in place of the block's
+  default one.
+
+  Code that rewrites expressions asks `block?/1` before it replaces a
+  block by its default implementation, which loses the compiler's.
+  """
+  @callback __runs_block__(struct) :: boolean
+
   @optional_callbacks [
     __shard_jit__: 6,
-    __early__: 1
+    __early__: 1,
+    __runs_block__: 1
   ]
 
   # Modules allowed in defn
@@ -151,6 +162,20 @@ defmodule Nx.Defn.Compiler do
 
     compiler != nil and function_exported?(compiler, :__early__, 1) and
       compiler.__early__(options())
+  end
+
+  @doc """
+  Returns whether the current compiler may run a block of the given
+  struct with an implementation of its own.
+
+  See the `c:__runs_block__/1` callback. Returns `nil` if the compiler does not
+  have the callback or if we are not inside `defn`.
+  """
+  def block?(struct) do
+    compiler = current()
+
+    if compiler != nil and function_exported?(compiler, :__runs_block__, 1),
+      do: compiler.__runs_block__(struct)
   end
 
   @doc """

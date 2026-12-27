@@ -64,10 +64,18 @@ for activation <- [:block, :written, :relu, :written_relu], bias <- [true, false
   end
 
   IO.puts("== activation #{activation}, bias #{bias}, batch #{batch}, #{client}")
-  IO.puts("plain #{mb.(bytes.([]))} MB, recompute: true #{mb.(bytes.(recompute: true))} MB")
+  IO.puts("plain #{mb.(bytes.([]))} MB, default plan #{mb.(bytes.(recompute: []))} MB")
+  found = EXLA.Defn.Recompute.search(step, [data, state], client: client)
+  IO.puts("search #{mb.(found.memory)} MB with #{inspect(found.options)}")
 
+  # Traced for EXLA, which says which blocks it runs itself.
   Nx.Defn.Recompute.traced()
-  Nx.Defn.jit_apply(step, [data, state], compiler: Nx.Defn.Debug, recompute: :trace)
+
+  try do
+    EXLA.to_executable(step, [data, state], client: client, recompute: :trace, cache: false)
+  rescue
+    _ -> :ok
+  end
 
   for {value, gradients} <- Nx.Defn.Recompute.traced() do
     plan = Nx.Defn.Recompute.plan(value, gradients)

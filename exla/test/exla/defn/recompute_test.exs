@@ -246,12 +246,12 @@ defmodule EXLA.Defn.RecomputeTest do
       bytes =
         &EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], &1)).temp_size_in_bytes
 
-      assert bytes.(recompute: true) < bytes.([])
-      assert bytes.(recompute: [memory_budget: 0]) < bytes.(recompute: true)
+      assert bytes.(recompute: []) < bytes.([])
+      assert bytes.(recompute: [memory_budget: 0]) < bytes.(recompute: [])
 
       {value, grad} = EXLA.jit(step).(w, x)
 
-      for recompute <- [true, [memory_budget: 0], [recompute_price: 0]] do
+      for recompute <- [true, [], [memory_budget: 0], [recompute_price: 0]] do
         {new_value, new_grad} = EXLA.jit(step, recompute: recompute).(w, x)
         assert_all_close(new_value, value, rtol: 1.0e-4)
         assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
@@ -267,8 +267,13 @@ defmodule EXLA.Defn.RecomputeTest do
         &EXLA.Executable.memory_stats(EXLA.to_executable(step, [w, x], &1)).temp_size_in_bytes
 
       found = EXLA.Defn.Recompute.search(step, [w, x])
-      assert found.memory <= bytes.(recompute: true)
+      assert found.memory <= bytes.(recompute: [])
       assert found.memory == bytes.(recompute: found.options)
+
+      # It is what `true` compiles, and what a budget is searched under.
+      assert bytes.(recompute: true) == found.memory
+      budget = div(bytes.([]) * 3, 4)
+      assert bytes.(recompute: {:search, memory_budget: budget}) <= budget
 
       # The same function and shapes are searched once.
       assert EXLA.Defn.Recompute.search(step, [Nx.to_template(w), Nx.to_template(x)]) == found
@@ -293,7 +298,7 @@ defmodule EXLA.Defn.RecomputeTest do
       assert {:each, [_, _]} = found.options
       assert [_, _] = found.searches
       assert found.memory == two_bytes.(recompute: found.options)
-      assert found.memory <= two_bytes.(recompute: true)
+      assert found.memory <= two_bytes.(recompute: [])
 
       {grad1, grad2} = EXLA.jit(two).(w, x)
       {new_grad1, new_grad2} = EXLA.jit(two, recompute: found.options).(w, x)
@@ -303,6 +308,22 @@ defmodule EXLA.Defn.RecomputeTest do
       assert_raise ArgumentError, ~r/takes no gradient/, fn ->
         EXLA.Defn.Recompute.search(&Nx.add/2, [x, x])
       end
+
+      # Compiled with the option, such a function is left as it is.
+      assert_all_close(EXLA.jit(&Nx.add/2, recompute: true).(x, x), Nx.add(x, x))
+    end
+
+    test "leaves a gradient plain when no plan takes less" do
+      x = random({512, 128}, 8)
+      step = fn x -> Nx.Defn.grad(x, &Nx.sum(Nx.sin(&1))) end
+
+      bytes = &EXLA.Executable.memory_stats(EXLA.to_executable(step, [x], &1)).temp_size_in_bytes
+
+      found = EXLA.Defn.Recompute.search(step, [x])
+      assert found.options == {:each, [false]}
+      assert found.memory == bytes.([])
+      assert bytes.(recompute: true) == bytes.([])
+      assert_all_close(EXLA.jit(step, recompute: true).(x), EXLA.jit(step).(x))
     end
   end
 end
