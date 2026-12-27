@@ -74,7 +74,7 @@ defmodule Nx.Defn.Recompute do
   def transform(to_grad, fun, transform, :trace) do
     index = index()
     seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
-    traced = Nx.Defn.Grad.transform(to_grad, fun, transform, seed)
+    traced = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
     Process.put(__MODULE__, [{index, traced} | Process.get(__MODULE__, [])])
     traced
   end
@@ -97,13 +97,59 @@ defmodule Nx.Defn.Recompute do
 
     opts = Keyword.put(opts, :mark_gradients, mark?.(:mark_gradients))
     seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
-    {value, gradients} = Nx.Defn.Grad.transform(to_grad, fun, transform, seed)
+    {value, gradients} = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
     gradients = recompute(value, gradients, opts)
 
     # With a transform the value may be a container, which has no one
     # result to mark.
     {if(mark?.(:mark_value) and is_struct(value, T), do: early(value), else: value), gradients}
   end
+
+  # A block is one operation to the plan, which keeps its result whole. One
+  # made only of element-wise operations and reductions, such as an
+  # activation, is replaced by its body before the gradient is taken, so
+  # that the gradient can compute it again from what the block read.
+  defp open_blocks(expr) do
+    {expr, _opened} = Composite.traverse(expr, %{}, &open_block/2)
+    expr
+  end
+
+  defp open_block(%T{data: %Expr{id: id, op: op}} = node, opened) do
+    case opened do
+      %{^id => node} ->
+        {node, opened}
+
+      %{} ->
+        {args, opened} =
+          Tree.apply_args(node, :scope, opened, fn
+            %T{data: %Expr{}} = arg, opened -> open_block(arg, opened)
+            arg, opened -> {arg, opened}
+          end)
+
+        node = put_in(node.data.args, args)
+        node = if op == :block, do: block_body(node), else: node
+        {node, Map.put(opened, id, node)}
+    end
+  end
+
+  defp open_block(other, opened), do: {other, opened}
+
+  defp block_body(%T{data: %Expr{args: [struct, in_args, _expr, callback]}} = block) do
+    body = apply(callback, [struct | in_args])
+
+    operands =
+      for %T{data: %Expr{id: id}} <- Composite.flatten_list(in_args), into: %{}, do: {id, true}
+
+    with %T{vectorized_axes: []} <- body,
+         true <- body |> collect(%{}, operands) |> Map.values() |> Enum.all?(&opens?/1) do
+      body
+    else
+      _ -> block
+    end
+  end
+
+  defp opens?(%T{data: %Expr{op: op}}),
+    do: op in @unary or op in @binary or op in @reductions or op in @views or op in @inputs
 
   @doc false
   # The gradients a function compiled with `recompute: :trace` went

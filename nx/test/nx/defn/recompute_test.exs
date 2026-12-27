@@ -4,6 +4,10 @@ defmodule Nx.Defn.RecomputeTest do
   import Nx.Defn
   alias Nx.Defn.Recompute
 
+  defmodule Activation do
+    defstruct []
+  end
+
   defp ops(nodes), do: nodes |> Enum.map(& &1.data.op) |> Enum.sort()
 
   describe "min_cut/3" do
@@ -650,6 +654,54 @@ defmodule Nx.Defn.RecomputeTest do
           {new_value, new_grad} = Nx.Defn.jit(step, options).(w, x, flag)
           Nx.Testing.assert_all_close(new_value, value)
           Nx.Testing.assert_all_close(new_grad, grad)
+        end
+      end
+    end
+
+    test "computes again a block of element-wise operations", %{x: x, w1: w1, w2: w2} do
+      gelu = fn _struct, h ->
+        Nx.multiply(h, Nx.multiply(0.5, Nx.add(1.0, Nx.erf(Nx.divide(h, 1.4142135)))))
+      end
+
+      layers = fn activation ->
+        fn w1, w2 ->
+          Nx.Defn.value_and_grad({w1, w2}, fn {w1, w2} ->
+            x |> Nx.dot(w1) |> activation.() |> Nx.dot(w2) |> activation.() |> Nx.sum()
+          end)
+        end
+      end
+
+      element_wise = layers.(&Nx.block(%Activation{}, [&1], nil, gelu))
+
+      # The body of this one has a dot, which is not computed again.
+      with_dot =
+        layers.(
+          &Nx.block(%Activation{}, [&1], nil, fn struct, h ->
+            gelu.(struct, Nx.dot(h, Nx.transpose(h)) |> Nx.dot(h))
+          end)
+        )
+
+      ops = fn step, options ->
+        {value, grads} = Nx.Defn.jit(step, [compiler: Nx.Defn.Debug] ++ options).(w1, w2)
+
+        [value | Tuple.to_list(grads)]
+        |> Enum.reduce(%{}, &node_ids/2)
+        |> Map.values()
+        |> Enum.frequencies_by(& &1.data.op)
+      end
+
+      assert %{block: 2} = ops.(element_wise, [])
+      refute is_map_key(ops.(element_wise, recompute: true), :block)
+      assert %{block: 2} = ops.(with_dot, recompute: true)
+
+      for step <- [element_wise, with_dot] do
+        {value, {grad1, grad2}} = Nx.Defn.jit(step).(w1, w2)
+
+        for options <- [[recompute: true], [recompute: [memory_budget: 0]]] do
+          {new_value, {new_grad1, new_grad2}} = Nx.Defn.jit(step, options).(w1, w2)
+          Nx.Testing.assert_all_close(new_value, value)
+          Nx.Testing.assert_all_close(new_grad1, grad1)
+          Nx.Testing.assert_all_close(new_grad2, grad2)
         end
       end
     end

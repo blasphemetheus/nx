@@ -31,6 +31,8 @@ Run from `exla/` with `mix run PATH/script.exs ARGS`.
     weights for each layer and on convolutions
   * `mc_axon.exs MODEL BATCH` - a model built with Axon and trained with
     its training step; needs `AXON_SOURCE` and `POLARIS_SOURCE`
+  * `mc_axon_why.exs BATCH` - what the plan keeps in an Axon dense model
+    with and without a bias, with the activation as a block or written out
   * `mc_oom.exs MODEL LAYERS WIDTH BATCH` - a batch that does not fit in
     the memory of the device, plain and planned
   * `mc_train.exs MODEL LAYERS WIDTH BATCH` - 300 steps of training plain

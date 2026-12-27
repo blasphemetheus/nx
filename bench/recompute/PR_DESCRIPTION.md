@@ -175,12 +175,12 @@ Models built with Axon 0.9.0 and trained with `Axon.Loop.train_step/3` (`mc_axon
 
 | | plain | `recompute: true` | search | search takes |
 | --- | --- | --- | --- | --- |
-| CUDA Axon dense | 2147.5 MB, 65 ms | 2281.7 MB, 66 ms | 1342.2 MB, 76 ms | 2.9 s |
-| CUDA Axon convolutions | 1146.9 MB, 13.1 ms | 1158.8 MB, 13.8 ms | 677.2 MB, 19.9 ms | 3.3 s |
-| host Axon dense | 419.4 MB, 115 ms | 285.2 MB, 119 ms | 167.8 MB, 123 ms | 0.4 s |
-| host Axon convolutions | 436.2 MB, 145 ms | 318.8 MB, 149 ms | 201.3 MB, 183 ms | 1.6 s |
+| CUDA Axon dense | 2147.5 MB, 64 ms | 1224.7 MB, 65 ms | 687.9 MB, 74 ms | 2.9 s |
+| CUDA Axon convolutions | 1146.9 MB, 12.7 ms | 811.2 MB, 13.7 ms | 475.8 MB, 19.6 ms | 3.0 s |
+| host Axon dense | 419.4 MB, 111 ms | 167.8 MB, 113 ms | 83.9 MB, 120 ms | 0.4 s |
+| host Axon convolutions | 436.2 MB, 142 ms | 218.1 MB, 149 ms | 134.2 MB, 170 ms | 1.5 s |
 
-* The Axon models gain less than the ones written by hand: the search leaves 59% to 62% of plain on CUDA and 40% to 46% on the host, and without the search the plan takes a little more than plain on CUDA. The dense model differs from the one above by a bias in each layer. Why that costs four buffers of activations on CUDA (1342.2 MB against 822.1 MB) has not been looked into.
+* Axon's activations are `Nx.block`s. A block is one operation to the plan, which can keep its result and cannot compute it again, so the first run of these models kept the result of each activation as well as the `dot` before it: 2281.7 MB on the CUDA dense model with `recompute: true`, more than plain, and 1342.2 MB with the search. The bias of a layer makes no difference (`mc_axon_why.exs`). A block whose body has only element-wise operations, reductions and views is now replaced by its body before the gradient is taken. A block with anything else in it, such as the ones EXLA lowers itself, stays one operation. The table is with that change.
 
 A batch that does not fit (`mc_oom.exs`), on a device whose allocator is limited to 27.0 GB:
 
@@ -221,13 +221,13 @@ Two programs take more than one in the four cases. What is kept is an argument o
 * Without a budget the search follows the start whose lowest estimate measures least, and of each estimate it measures one candidate, with the default copies and marks. A candidate with shared copies or without marks, or in a start that measures badly at its lowest estimate, is not reached. None of those took the least on the three models here.
 * Following the second best start as well was tried and taken out: it changed no result on the six cases and added three measurements on each dense model and on the CUDA encoder (`mc_run61.sh`).
 * A gradient taken inside another one raises when one of its variables is a tensor that is not an expression. `Nx.Defn.value_and_grad/2` raises there too, on main as well, so the tests of higher-order gradients pass every variable through the outer gradient. A fix for main is proposed separately.
-* The models built with Axon gain less than the ones written by hand, and the reason is not known.
+* A block with a `dot` or a `conv` in its body is kept whole. Only a block of element-wise operations is computed again.
 * Without the search the plan can take more than plain on CUDA, and near the limit of the device it stops XLA's own rematerialization. Whether `recompute: true` should exist without a search is open.
 * Under the evaluator the barrier does nothing, so results are both held and computed again.
 * There are two entry points, a separate function and a compiler option. Which to keep is open.
 
 ## Tests
 
-45 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with a `cond`, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 7 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients, one of which checks that no product of a planned `cond` is compiled outside of its `if`.
+46 tests in `nx/test/nx/defn/recompute_test.exs`: the minimum cut on small graphs, plans, each option, the tags, the budget, the search, and gradients equal to `Nx.Defn.value_and_grad/2`, including with vectorized variables and inputs, with a `cond`, with a block, with an `io_call` that has to run once, the marks with a compiler that acts on them and one that does not, and for a gradient of the gradient in both directions. 12 tests in `exla/test/exla/defn/recompute_test.exs` on the host and CUDA clients, covering `cond`, `while`, vectorized variables and inputs, an `io_call`, a second derivative, the answer EXLA gives the planner, and the compiler option with its search. 7 tests in `exla/test/exla/defn/release_early_test.exs` on the same two clients, one of which checks that no product of a planned `cond` is compiled outside of its `if`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

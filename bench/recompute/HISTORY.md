@@ -489,6 +489,19 @@ The planner had always treated the clauses of a `cond` as ordinary operations, a
 
 A `while` gains nothing: 591.4 MB plain and planned, at 308 ms against 63 ms for the same layers without a loop. The gradient of `while` computes every state again from the first.
 
+## Blocks
+
+The first run of models built with Axon gained less than the ones written by hand, and `recompute: true` took more than plain on CUDA (2281.7 against 2147.5 MB on eight dense layers with GELU). The bias of each layer was suspected. `mc_axon_why.exs` compiles the model with and without a bias, and with the activation as Axon has it or written out, and prints what the plan keeps:
+
+| activation | bias | plain | `recompute: true` | kept |
+| --- | --- | --- | --- | --- |
+| Axon's GELU | yes | 2147.5 MB | 2281.7 MB | 8 blocks and 9 `dot`s |
+| Axon's GELU | no | 2147.5 MB | 2281.7 MB | 8 blocks and 9 `dot`s |
+| GELU written out | yes | 2147.5 MB | 1224.7 MB | 9 `dot`s |
+| GELU written out | no | 2147.5 MB | 1224.7 MB | 9 `dot`s |
+
+Axon's activations are `Nx.block`s, and the planner lists a block with the operations it never computes again. The next layer's gradient reads the block's result, so it was kept next to the `dot` the block read. The gradient of a block already goes through its body, applied to the block's arguments. The planner now does the same before the gradient is taken, for a block whose body has only element-wise operations, reductions and views. With it the first two rows take 1224.7 MB, and the search goes from 1342.2 to 687.9 MB on the CUDA dense model and from 677.2 to 475.8 MB on the convolutions.
+
 ## Not done
 
 * No EXLA test in the suite. EXLA is covered only by the gradient comparison in the benchmark.
