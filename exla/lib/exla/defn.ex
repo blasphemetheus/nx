@@ -2257,8 +2257,14 @@ defmodule EXLA.Defn do
     true_ids = Tree.scope_ids(on_true)
     false_ids = Tree.scope_ids(on_false)
 
-    cache = recur_shared_ids(on_true, false_ids, state, cache)
-    cache = recur_shared_ids(on_false, true_ids, state, cache)
+    # Experiment: a node that both branches use and nothing outside them uses
+    # is built in each branch, behind EXLA_COND_SINK=1. Only one branch runs,
+    # so building it ahead only keeps its result until the if returns.
+    {true_siblings, false_siblings} =
+      if System.get_env("EXLA_COND_SINK") == "1", do: {%{}, %{}}, else: {false_ids, true_ids}
+
+    cache = recur_shared_ids(on_true, true_siblings, state, cache)
+    cache = recur_shared_ids(on_false, false_siblings, state, cache)
 
     out_typespecs = container_to_typespecs(on_true)
 
