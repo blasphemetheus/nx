@@ -145,6 +145,9 @@ defmodule Nx.Defn.Grad do
 
   ## Build the parents tree
 
+  # The longest table of turns built for the gradient of a while.
+  @while_schedule_limit 100_000
+
   @constants [:constant, :tensor, :eye, :iota, :random_uniform, :random_normal] ++
                [:all, :any, :argmax, :argmin] ++
                [:bitwise_and, :bitwise_or, :bitwise_xor, :bitwise_not] ++
@@ -504,112 +507,144 @@ defmodule Nx.Defn.Grad do
     flatten_body = Composite.flatten_list([body])
     slots = Application.get_env(:nx, :while_grad_checkpoints, 8)
 
-    # A loop that counts to a constant tells its number of iterations without
-    # running, and needs no more slots than it has iterations.
-    {n, spacing, slots} =
-      case static_count(flatten_initial, flatten_arg, condition, flatten_body) do
-        nil ->
-          {_, n} =
-            Expr.while(
-              {initial, zero},
-              context,
-              {arg, index_arg},
-              condition,
-              {body, Nx.add(index_arg, 1)}
-            )
-
-          {n, stop_grad(Nx.max(Nx.quotient(Nx.add(n, slots - 1), slots), 1)), slots}
-
-        count ->
-          spacing = max(div(count + slots - 1, slots), 1)
-          {Expr.tensor(count), Expr.tensor(spacing), max(div(count + spacing - 1, spacing), 1)}
-      end
-
     # An entry the body returns as it received it is the same in every state.
     kept? = Enum.zip_with(flatten_arg, flatten_body, &(&1.data.id != &2.data.id))
 
-    buffers =
-      for {state, true} <- Enum.zip(flatten_arg, kept?) do
-        Nx.broadcast(Nx.as_type(zero, state.type), Tuple.insert_at(state.shape, 0, slots))
+    count = static_count(flatten_initial, flatten_arg, condition, flatten_body)
+
+    # A loop that counts to a constant tells its number of iterations without
+    # running, so the turns of its gradient are laid out here, unless they
+    # would make too long a table.
+    scheduled? =
+      is_integer(count) and count > 0 and
+        count + schedule_cost(count, min(slots, count)) <= @while_schedule_limit
+
+    while_gs =
+      if scheduled? do
+        scheduled_while_grads(
+          %{
+            initial: flatten_initial,
+            args: flatten_arg,
+            body: flatten_body,
+            kept?: kept?,
+            gs: gs,
+            grad_args: grad_args,
+            grad_body: grad_body,
+            context: context,
+            arg_context: arg_context,
+            pos: pos_after_grads
+          },
+          count,
+          min(slots, count)
+        )
+      else
+        # Otherwise it needs no more slots than it has iterations.
+        {n, spacing, slots} =
+          case count do
+            nil ->
+              {_, n} =
+                Expr.while(
+                  {initial, zero},
+                  context,
+                  {arg, index_arg},
+                  condition,
+                  {body, Nx.add(index_arg, 1)}
+                )
+
+              {n, stop_grad(Nx.max(Nx.quotient(Nx.add(n, slots - 1), slots), 1)), slots}
+
+            count ->
+              spacing = max(div(count + slots - 1, slots), 1)
+
+              {Expr.tensor(count), Expr.tensor(spacing),
+               max(div(count + spacing - 1, spacing), 1)}
+          end
+
+        buffers =
+          for {state, true} <- Enum.zip(flatten_arg, kept?) do
+            Nx.broadcast(Nx.as_type(zero, state.type), Tuple.insert_at(state.shape, 0, slots))
+          end
+
+        # The second forward loop. Carry: {state, index, count, spacing, buffers}.
+        count_arg = Expr.parameter(n, arg_context, n_args + 1)
+        spacing_arg = Expr.parameter(spacing, arg_context, n_args + 2)
+        buffer_args = while_parameters(buffers, arg_context, n_args + 3)
+        starts_run? = Nx.equal(Nx.remainder(index_arg, spacing_arg), 0)
+        slot = stop_grad(Nx.quotient(index_arg, spacing_arg))
+
+        written =
+          for {state, true} <- Enum.zip(flatten_arg, kept?), reduce: {[], buffer_args} do
+            {written, [buffer | buffer_args]} ->
+              start = [slot | List.duplicate(0, Nx.rank(state))]
+              lengths = [1 | Tuple.to_list(state.shape)]
+              state = Nx.reshape(state, List.to_tuple(lengths))
+              state = Nx.select(starts_run?, state, Nx.slice(buffer, start, lengths))
+              {[Nx.put_slice(buffer, start, state) | written], buffer_args}
+          end
+          |> elem(0)
+          |> Enum.reverse()
+
+        {_, _, _, _, buffers} =
+          Expr.while(
+            {initial, zero, n, spacing, List.to_tuple(buffers)},
+            context,
+            {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
+            Nx.less(index_arg, count_arg),
+            {body, Nx.add(index_arg, 1), count_arg, spacing_arg, List.to_tuple(written)}
+          )
+
+        # The reverse loop. Carry: {state, g, k, j, spacing, buffers}, where k
+        # iterations are left to differentiate and state is the state of iteration
+        # j. Keep {arg, grad_args} at the front so existing parameter positions
+        # stay valid.
+        k_arg = Expr.parameter(n, arg_context, pos_after_grads)
+        j_arg = Expr.parameter(zero, arg_context, pos_after_grads + 1)
+        spacing_arg = Expr.parameter(spacing, arg_context, pos_after_grads + 2)
+        buffer_args = while_parameters(Tuple.to_list(buffers), arg_context, pos_after_grads + 3)
+
+        {last, last_index} =
+          kept_state(flatten_initial, kept?, Tuple.to_list(buffers), Nx.subtract(n, 1), spacing)
+
+        {previous, previous_index} =
+          kept_state(flatten_arg, kept?, buffer_args, Nx.subtract(k_arg, 2), spacing_arg)
+
+        remat? = Nx.less(j_arg, Nx.subtract(k_arg, 1))
+        grad_args_tuple = List.to_tuple(grad_args)
+
+        # A turn either takes one step of the body or one step of its gradient,
+        # and a cond runs only the one it takes.
+        {state, state_grads} =
+          Expr.cond(
+            [{remat?, {List.to_tuple(flatten_body), grad_args_tuple}}],
+            {List.to_tuple(previous), List.to_tuple(grad_body)}
+          )
+
+        reverse_body =
+          {
+            state,
+            state_grads,
+            Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
+            Nx.select(remat?, Nx.add(j_arg, 1), previous_index),
+            spacing_arg,
+            List.to_tuple(buffer_args)
+          }
+
+        {_state, while_gs, _k, _j, _spacing, _buffers} =
+          Expr.while(
+            {List.to_tuple(last), List.to_tuple(gs), n, last_index, spacing, buffers},
+            context,
+            {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg, spacing_arg,
+             List.to_tuple(buffer_args)},
+            Nx.greater(k_arg, 0),
+            reverse_body
+          )
+
+        Tuple.to_list(while_gs)
       end
-
-    # The second forward loop. Carry: {state, index, count, spacing, buffers}.
-    count_arg = Expr.parameter(n, arg_context, n_args + 1)
-    spacing_arg = Expr.parameter(spacing, arg_context, n_args + 2)
-    buffer_args = while_parameters(buffers, arg_context, n_args + 3)
-    starts_run? = Nx.equal(Nx.remainder(index_arg, spacing_arg), 0)
-    slot = stop_grad(Nx.quotient(index_arg, spacing_arg))
-
-    written =
-      for {state, true} <- Enum.zip(flatten_arg, kept?), reduce: {[], buffer_args} do
-        {written, [buffer | buffer_args]} ->
-          start = [slot | List.duplicate(0, Nx.rank(state))]
-          lengths = [1 | Tuple.to_list(state.shape)]
-          state = Nx.reshape(state, List.to_tuple(lengths))
-          state = Nx.select(starts_run?, state, Nx.slice(buffer, start, lengths))
-          {[Nx.put_slice(buffer, start, state) | written], buffer_args}
-      end
-      |> elem(0)
-      |> Enum.reverse()
-
-    {_, _, _, _, buffers} =
-      Expr.while(
-        {initial, zero, n, spacing, List.to_tuple(buffers)},
-        context,
-        {arg, index_arg, count_arg, spacing_arg, List.to_tuple(buffer_args)},
-        Nx.less(index_arg, count_arg),
-        {body, Nx.add(index_arg, 1), count_arg, spacing_arg, List.to_tuple(written)}
-      )
-
-    # The reverse loop. Carry: {state, g, k, j, spacing, buffers}, where k
-    # iterations are left to differentiate and state is the state of iteration
-    # j. Keep {arg, grad_args} at the front so existing parameter positions
-    # stay valid.
-    k_arg = Expr.parameter(n, arg_context, pos_after_grads)
-    j_arg = Expr.parameter(zero, arg_context, pos_after_grads + 1)
-    spacing_arg = Expr.parameter(spacing, arg_context, pos_after_grads + 2)
-    buffer_args = while_parameters(Tuple.to_list(buffers), arg_context, pos_after_grads + 3)
-
-    {last, last_index} =
-      kept_state(flatten_initial, kept?, Tuple.to_list(buffers), Nx.subtract(n, 1), spacing)
-
-    {previous, previous_index} =
-      kept_state(flatten_arg, kept?, buffer_args, Nx.subtract(k_arg, 2), spacing_arg)
-
-    remat? = Nx.less(j_arg, Nx.subtract(k_arg, 1))
-    grad_args_tuple = List.to_tuple(grad_args)
-
-    # A turn either takes one step of the body or one step of its gradient,
-    # and a cond runs only the one it takes.
-    {state, state_grads} =
-      Expr.cond(
-        [{remat?, {List.to_tuple(flatten_body), grad_args_tuple}}],
-        {List.to_tuple(previous), List.to_tuple(grad_body)}
-      )
-
-    reverse_body =
-      {
-        state,
-        state_grads,
-        Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
-        Nx.select(remat?, Nx.add(j_arg, 1), previous_index),
-        spacing_arg,
-        List.to_tuple(buffer_args)
-      }
-
-    {_state, while_gs, _k, _j, _spacing, _buffers} =
-      Expr.while(
-        {List.to_tuple(last), List.to_tuple(gs), n, last_index, spacing, buffers},
-        context,
-        {List.to_tuple(flatten_arg), grad_args_tuple, k_arg, j_arg, spacing_arg,
-         List.to_tuple(buffer_args)},
-        Nx.greater(k_arg, 0),
-        reverse_body
-      )
 
     # Now set the computed gradients for each input.
     {grads, []} =
-      Enum.reduce(flatten_initial, {grads, Tuple.to_list(while_gs)}, fn arg, {grads, [g | gs]} ->
+      Enum.reduce(flatten_initial, {grads, while_gs}, fn arg, {grads, [g | gs]} ->
         {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
       end)
 
@@ -737,6 +772,147 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(_, _), do: nil
 
   defp stop_grad(expr), do: Expr.metadata(expr, %{stop_grad: true, inspect: :stop_grad})
+
+  # The gradient of a while with a known number of iterations, as one loop
+  # that follows a table of turns. A turn takes one step of the body or one
+  # step of its gradient. Before it, the state may be written to a slot, and
+  # after a gradient step the state is read from a slot.
+  defp scheduled_while_grads(loop, count, slots) do
+    {advances, stores, loads} = loop_schedule(count, slots)
+    zero = Expr.tensor(0)
+    turn_arg = Expr.parameter(zero, loop.arg_context, loop.pos)
+
+    [advance, store, load] =
+      for column <- [advances, stores, loads] do
+        stop_grad(Nx.take(Expr.tensor(Nx.tensor(column, type: :s32)), turn_arg))
+      end
+
+    buffers =
+      for {state, true} <- Enum.zip(loop.args, loop.kept?) do
+        Nx.broadcast(Nx.as_type(zero, state.type), Tuple.insert_at(state.shape, 0, slots))
+      end
+
+    buffer_args = while_parameters(buffers, loop.arg_context, loop.pos + 1)
+    store? = Nx.greater_equal(store, 0)
+    store_slot = Nx.max(store, 0)
+    load_slot = Nx.max(load, 0)
+
+    {loaded, {written, []}} =
+      Enum.map_reduce(Enum.zip(loop.args, loop.kept?), {[], buffer_args}, fn
+        {state, false}, acc ->
+          {state, acc}
+
+        {state, true}, {written, [buffer | buffer_args]} ->
+          zeros = List.duplicate(0, Nx.rank(state))
+          lengths = [1 | Tuple.to_list(state.shape)]
+          row = Nx.reshape(state, List.to_tuple(lengths))
+          row = Nx.select(store?, row, Nx.slice(buffer, [store_slot | zeros], lengths))
+          buffer = Nx.put_slice(buffer, [store_slot | zeros], row)
+          loaded = Nx.reshape(Nx.slice(buffer, [load_slot | zeros], lengths), state.shape)
+          {loaded, {[buffer | written], buffer_args}}
+      end)
+
+    grad_args = List.to_tuple(loop.grad_args)
+
+    {state, state_grads} =
+      Expr.cond(
+        [{Nx.equal(advance, 1), {List.to_tuple(loop.body), grad_args}}],
+        {List.to_tuple(loaded), List.to_tuple(loop.grad_body)}
+      )
+
+    {_state, while_gs, _turn, _buffers} =
+      Expr.while(
+        {List.to_tuple(loop.initial), List.to_tuple(loop.gs), zero, List.to_tuple(buffers)},
+        loop.context,
+        {List.to_tuple(loop.args), grad_args, turn_arg, List.to_tuple(buffer_args)},
+        Nx.less(turn_arg, length(advances)),
+        {state, state_grads, Nx.add(turn_arg, 1), List.to_tuple(Enum.reverse(written))}
+      )
+
+    Tuple.to_list(while_gs)
+  end
+
+  # The turns that take the gradient of `count` steps from last to first with
+  # `slots` kept states, as three lists with an entry per turn: 1 for a step
+  # of the body and 0 for a step of its gradient, the slot to write the state
+  # to before the turn or -1, and the slot to read the state from after it
+  # or -1. The kept states are placed so that the fewest steps of the body
+  # are taken, as in Griewank and Walther's revolve.
+  defp loop_schedule(count, slots) do
+    free = Enum.to_list(1..(slots - 1)//1)
+
+    schedule(0, count, 0, free, 0, -1, [])
+    |> Enum.reverse()
+    |> :lists.unzip3()
+  end
+
+  # Adds the turns for steps first..last-1 to `turns`, latest first. The loop
+  # is at the state of `first`, which goes to slot `store` before the next
+  # turn and is read from slot `at` from then on. `free` are the slots these
+  # turns may write to, and `next` is the slot to read once they are done.
+  defp schedule(first, last, _at, _free, _store, next, turns) when last - first == 1 do
+    [{0, -1, next} | turns]
+  end
+
+  defp schedule(first, last, at, [], store, next, turns) do
+    for step <- (last - 1)..first//-1, reduce: turns do
+      turns ->
+        store = if step == last - 1, do: store, else: -1
+        load = if step == first, do: next, else: at
+        [{0, -1, load} | schedule_advance(step - first, store, turns)]
+    end
+  end
+
+  defp schedule(first, last, at, [slot | rest] = free, store, next, turns) do
+    middle = first + schedule_split(last - first, length(free) + 1)
+    turns = schedule_advance(middle - first, store, turns)
+    turns = schedule(middle, last, slot, rest, slot, at, turns)
+    schedule(first, middle, at, free, -1, next, turns)
+  end
+
+  defp schedule_advance(0, _store, turns), do: turns
+
+  defp schedule_advance(steps, store, turns) do
+    List.duplicate({1, -1, -1}, steps - 1) ++ [{1, store, -1} | turns]
+  end
+
+  # How many steps to take before keeping the next state. The steps taken in
+  # all are convex in this number, so the search follows their slope.
+  defp schedule_split(length, slots) do
+    steps = fn taken ->
+      taken + schedule_cost(length - taken, slots - 1) + schedule_cost(taken, slots)
+    end
+
+    schedule_split(1, length - 1, steps)
+  end
+
+  defp schedule_split(low, low, _steps), do: low
+
+  defp schedule_split(low, high, steps) do
+    middle = div(low + high, 2)
+
+    if steps.(middle + 1) >= steps.(middle) do
+      schedule_split(low, middle, steps)
+    else
+      schedule_split(middle + 1, high, steps)
+    end
+  end
+
+  # The fewest steps of the body that reach every state of `length` steps
+  # from last to first with `slots` kept states, the first state among them.
+  # No step is taken more than `repeats` times, where `repeats` is the least
+  # number with binomial(slots + repeats, slots) >= length, and the steps are
+  # repeats * length - binomial(slots + repeats, slots + 1).
+  defp schedule_cost(length, slots) do
+    {repeats, _reach, below} =
+      {0, 1, 0}
+      |> Stream.iterate(fn {repeats, reach, below} ->
+        {repeats + 1, div(reach * (slots + repeats + 1), repeats + 1), below + reach}
+      end)
+      |> Enum.find(fn {_repeats, reach, _below} -> reach >= length end)
+
+    repeats * length - below
+  end
 
   # The number of iterations of a while whose condition compares an entry
   # with an integer, when that entry starts at an integer and the body moves
