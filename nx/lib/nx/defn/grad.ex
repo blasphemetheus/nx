@@ -814,11 +814,51 @@ defmodule Nx.Defn.Grad do
 
     grad_args = List.to_tuple(loop.grad_args)
 
-    {state, state_grads} =
-      Expr.cond(
-        [{Nx.equal(advance, 1), {List.to_tuple(loop.body), grad_args}}],
-        {List.to_tuple(loaded), List.to_tuple(loop.grad_body)}
-      )
+    {state, state_grads, written} =
+      if System.get_env("WG_STORE") == "cond" do
+        # Experiment: write to a slot only in the turns that keep a state.
+        {stored, read} =
+          Enum.zip(loop.args, loop.kept?)
+          |> Enum.filter(&elem(&1, 1))
+          |> Enum.zip_with(buffer_args, fn {state, true}, buffer ->
+            zeros = List.duplicate(0, Nx.rank(state))
+            lengths = [1 | Tuple.to_list(state.shape)]
+            row = Nx.reshape(state, List.to_tuple(lengths))
+
+            {Nx.put_slice(buffer, [store_slot | zeros], row),
+             Nx.reshape(Nx.slice(buffer, [load_slot | zeros], lengths), state.shape)}
+          end)
+          |> Enum.unzip()
+
+        {read, []} =
+          Enum.map_reduce(Enum.zip(loop.args, loop.kept?), read, fn
+            {state, false}, read -> {state, read}
+            {_state, true}, [read | rest] -> {read, rest}
+          end)
+
+        body = List.to_tuple(loop.body)
+        untouched = List.to_tuple(buffer_args)
+
+        {state, state_grads, written} =
+          Expr.cond(
+            [
+              {Nx.logical_and(Nx.equal(advance, 1), store?),
+               {body, grad_args, List.to_tuple(stored)}},
+              {Nx.equal(advance, 1), {body, grad_args, untouched}}
+            ],
+            {List.to_tuple(read), List.to_tuple(loop.grad_body), untouched}
+          )
+
+        {state, state_grads, Enum.reverse(Tuple.to_list(written))}
+      else
+        {state, state_grads} =
+          Expr.cond(
+            [{Nx.equal(advance, 1), {List.to_tuple(loop.body), grad_args}}],
+            {List.to_tuple(loaded), List.to_tuple(loop.grad_body)}
+          )
+
+        {state, state_grads, written}
+      end
 
     {_state, while_gs, _turn, _buffers} =
       Expr.while(
