@@ -523,8 +523,30 @@ defmodule Nx.Defn.Grad do
 
     # A turn either takes one step of the body or one step of its gradient,
     # and a cond runs only the one it takes.
+    # Element-wise steps cost less than the branch a cond adds, so those are
+    # both computed and one is selected.
+    select? =
+      case System.get_env("WG_TURN", "auto") do
+        "auto" -> elementwise?([body, grad_body_tuple])
+        "select" -> true
+        "cond" -> false
+      end
+
     {state, state_grads} =
-      Expr.cond([{remat?, {body, grad_args_tuple}}], {s0_arg, grad_body_tuple})
+      if select? do
+        select = fn left, right ->
+          {selected, []} =
+            Composite.traverse(left, Composite.flatten_list([right]), fn l, [r | rest] ->
+              {Nx.select(remat?, l, r), rest}
+            end)
+
+          selected
+        end
+
+        {select.(body, s0_arg), select.(grad_args_tuple, grad_body_tuple)}
+      else
+        Expr.cond([{remat?, {body, grad_args_tuple}}], {s0_arg, grad_body_tuple})
+      end
 
     reverse_body =
       {
@@ -672,6 +694,49 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(:cond, [_, last]), do: last
   defp tuple_primal(:io_call, [tensor_expr | _]), do: tensor_expr
   defp tuple_primal(_, _), do: nil
+
+  @elementwise [:parameter, :constant, :tensor, :metadata, :select, :as_type] ++
+                 [:reshape, :squeeze, :broadcast, :sum] ++
+                 [:add, :subtract, :multiply, :divide, :pow, :remainder, :atan2, :max, :min] ++
+                 [:quotient, :equal, :not_equal, :greater, :less, :less_equal] ++
+                 [:greater_equal, :logical_and, :logical_or, :logical_xor, :logical_not] ++
+                 [:exp, :expm1, :log, :log1p, :sigmoid, :cos, :sin, :tan, :cosh, :sinh] ++
+                 [:tanh, :acosh, :asinh, :atanh, :sqrt, :rsqrt, :cbrt, :negate, :sign] ++
+                 [:abs, :is_nan, :is_infinity, :conjugate, :floor, :ceil, :round, :erf] ++
+                 [:erfc, :erf_inv, :acos, :asin, :atan, :real, :imag]
+
+  # Whether everything the expressions compute in their scope is element-wise,
+  # or a reshape, broadcast or sum around element-wise work.
+  defp elementwise?(exprs) do
+    exprs
+    |> Composite.flatten_list()
+    |> Enum.reduce_while(%{}, fn expr, seen ->
+      case elementwise?(expr, seen) do
+        false -> {:halt, false}
+        seen -> {:cont, seen}
+      end
+    end)
+    |> is_map()
+  end
+
+  defp elementwise?(%T{data: %Expr{id: id, op: op}} = expr, seen) do
+    cond do
+      is_map_key(seen, id) ->
+        seen
+
+      op not in @elementwise ->
+        false
+
+      true ->
+        {_, seen} =
+          Tree.apply_args(expr, :scope, Map.put(seen, id, true), fn
+            arg, false -> {arg, false}
+            arg, seen -> {arg, elementwise?(arg, seen)}
+          end)
+
+        seen
+    end
+  end
 
   ## Gradients
 
