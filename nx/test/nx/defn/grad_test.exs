@@ -4520,6 +4520,81 @@ defmodule Nx.Defn.GradTest do
         assert_equal(result, 1)
       end
     end
+
+    defn recurrent_via_while(weights, inputs) do
+      {hidden, _} =
+        while {hidden = Nx.broadcast(0.0, {3}), weights}, row <- inputs do
+          {Nx.tanh(Nx.dot(weights, hidden) + row), weights}
+        end
+
+      Nx.sum(hidden)
+    end
+
+    defn grad_recurrent_weights(weights, inputs),
+      do: grad(weights, &recurrent_via_while(&1, inputs))
+
+    defn grad_recurrent_inputs(weights, inputs),
+      do: grad(inputs, &recurrent_via_while(weights, &1))
+
+    defp while_carries(%Nx.Tensor{data: %Nx.Defn.Expr{id: id}} = expr, seen) do
+      if is_map_key(seen, id) do
+        seen
+      else
+        carries =
+          case expr.data do
+            %{op: :while, args: [initial | _]} ->
+              length(Nx.Defn.Composite.flatten_list([initial]))
+
+            _ ->
+              nil
+          end
+
+        {_, seen} =
+          Nx.Defn.Tree.apply_args(expr, :scope, Map.put(seen, id, carries), fn arg, seen ->
+            {arg, while_carries(arg, seen)}
+          end)
+
+        seen
+      end
+    end
+
+    test "carries only the gradients that reach the differentiated input" do
+      weights = Nx.divide(Nx.sin(Nx.iota({3, 3}, type: :f32)), 2)
+      inputs = Nx.cos(Nx.iota({5, 3}, type: :f32))
+
+      unrolled = fn weights, inputs ->
+        Enum.reduce(0..4, Nx.broadcast(0.0, {3}), fn i, hidden ->
+          Nx.tanh(Nx.add(Nx.dot(weights, hidden), inputs[i]))
+        end)
+        |> Nx.sum()
+      end
+
+      # hidden starts from a constant and still needs its gradient, since each
+      # step reads the weights or the inputs.
+      assert_all_close(
+        grad_recurrent_weights(weights, inputs),
+        Nx.Defn.grad(weights, &unrolled.(&1, inputs))
+      )
+
+      assert_all_close(
+        grad_recurrent_inputs(weights, inputs),
+        Nx.Defn.grad(inputs, &unrolled.(weights, &1))
+      )
+
+      # The loop carries the index, the inputs, hidden and the weights. Its
+      # gradient carries those twice, two counters, and a gradient for hidden
+      # and for the one being differentiated: neither the index nor the other
+      # tensor gets one.
+      for fun <- [&grad_recurrent_weights/2, &grad_recurrent_inputs/2] do
+        carries =
+          Nx.Defn.debug_expr(fun).(weights, inputs)
+          |> while_carries(%{})
+          |> Map.values()
+          |> Enum.reject(&is_nil/1)
+
+        assert Enum.max(carries) == 12
+      end
+    end
   end
 
   describe "axes" do
