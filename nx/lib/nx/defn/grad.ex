@@ -450,6 +450,18 @@ defmodule Nx.Defn.Grad do
     n_args = length(flatten_initial)
 
     # Now compute the gradient of the body, first we build the tree as usual.
+    # Experiment: differentiate a copy of the body, so the step and its
+    # gradient share no node and a cond between them computes nothing ahead.
+    stepped = body
+
+    body =
+      if System.get_env("WG_SPLIT") == "1" do
+        {copy, _} = Composite.traverse(body, %{}, &fresh_copy/2)
+        copy
+      else
+        body
+      end
+
     {parents, nodes} = parents_tree(body, %{})
 
     # Convert all gradients into while parameters and differentiate the body
@@ -504,7 +516,7 @@ defmodule Nx.Defn.Grad do
         context,
         {arg, index_arg},
         condition,
-        {body, Nx.add(index_arg, 1)}
+        {stepped, Nx.add(index_arg, 1)}
       )
 
     # Carry: {s, g, k, j, s0}. Keep {arg, grad_args} at the front so existing
@@ -524,7 +536,7 @@ defmodule Nx.Defn.Grad do
     # A turn either takes one step of the body or one step of its gradient,
     # and a cond runs only the one it takes.
     {state, state_grads} =
-      Expr.cond([{remat?, {body, grad_args_tuple}}], {s0_arg, grad_body_tuple})
+      Expr.cond([{remat?, {stepped, grad_args_tuple}}], {s0_arg, grad_body_tuple})
 
     reverse_body =
       {
@@ -672,6 +684,22 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(:cond, [_, last]), do: last
   defp tuple_primal(:io_call, [tensor_expr | _]), do: tensor_expr
   defp tuple_primal(_, _), do: nil
+
+  # The same expression with new ids for every node in its scope but the
+  # parameters.
+  defp fresh_copy(%T{data: %Expr{op: :parameter}} = expr, copies), do: {expr, copies}
+
+  defp fresh_copy(%T{data: %Expr{id: id}} = expr, copies) do
+    case copies do
+      %{^id => copy} ->
+        {copy, copies}
+
+      %{} ->
+        {args, copies} = Tree.apply_args(expr, :scope, copies, &fresh_copy/2)
+        copy = Tree.put_args(expr, args)
+        {copy, Map.put(copies, id, copy)}
+    end
+  end
 
   ## Gradients
 
