@@ -500,21 +500,30 @@ defmodule Nx.Defn.Grad do
     # again from the closest one kept before it.
     zero = Expr.tensor(0)
     index_arg = Expr.parameter(zero, arg_context, n_args)
-
-    {_, n} =
-      Expr.while(
-        {initial, zero},
-        context,
-        {arg, index_arg},
-        condition,
-        {body, Nx.add(index_arg, 1)}
-      )
-
-    slots = Application.get_env(:nx, :while_grad_checkpoints, 8)
-    spacing = stop_grad(Nx.max(Nx.quotient(Nx.add(n, slots - 1), slots), 1))
-
     flatten_arg = Composite.flatten_list([arg])
     flatten_body = Composite.flatten_list([body])
+    slots = Application.get_env(:nx, :while_grad_checkpoints, 8)
+
+    # A loop that counts to a constant tells its number of iterations without
+    # running, and needs no more slots than it has iterations.
+    {n, spacing, slots} =
+      case static_count(flatten_initial, flatten_arg, condition, flatten_body) do
+        nil ->
+          {_, n} =
+            Expr.while(
+              {initial, zero},
+              context,
+              {arg, index_arg},
+              condition,
+              {body, Nx.add(index_arg, 1)}
+            )
+
+          {n, stop_grad(Nx.max(Nx.quotient(Nx.add(n, slots - 1), slots), 1)), slots}
+
+        count ->
+          spacing = max(div(count + slots - 1, slots), 1)
+          {Expr.tensor(count), Expr.tensor(spacing), max(div(count + spacing - 1, spacing), 1)}
+      end
 
     # An entry the body returns as it received it is the same in every state.
     kept? = Enum.zip_with(flatten_arg, flatten_body, &(&1.data.id != &2.data.id))
@@ -728,6 +737,53 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(_, _), do: nil
 
   defp stop_grad(expr), do: Expr.metadata(expr, %{stop_grad: true, inspect: :stop_grad})
+
+  # The number of iterations of a while whose condition compares an entry
+  # with an integer, when that entry starts at an integer and the body moves
+  # it by an integer. This is the shape of a while over a range or a tensor,
+  # and of one written with a counter.
+  defp static_count(initial, args, condition, body) do
+    with %T{data: %Expr{op: op, args: [counter, limit]}} <- condition,
+         %T{data: %Expr{op: :parameter, args: [pos], id: id}} <- counter,
+         %T{data: %Expr{id: ^id}} <- Enum.at(args, pos),
+         {:ok, limit} <- integer_constant(limit),
+         {:ok, first} <- integer_constant(Enum.at(initial, pos)),
+         {:ok, step} <- counter_step(Enum.at(body, pos), id) do
+      case op do
+        :less when step > 0 -> Range.size(first..(limit - 1)//step)
+        :less_equal when step > 0 -> Range.size(first..limit//step)
+        :greater when step < 0 -> Range.size(first..(limit + 1)//step)
+        :greater_equal when step < 0 -> Range.size(first..limit//step)
+        _ -> nil
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  defp integer_constant(%T{data: %Expr{op: :constant, args: [number]}}) when is_integer(number),
+    do: {:ok, number}
+
+  defp integer_constant(_), do: :error
+
+  defp counter_step(%T{data: %Expr{op: op, args: [left, right]}}, id)
+       when op in [:add, :subtract] do
+    case {op, left, right} do
+      {:add, %T{data: %Expr{id: ^id}}, step} ->
+        integer_constant(step)
+
+      {:add, step, %T{data: %Expr{id: ^id}}} ->
+        integer_constant(step)
+
+      {:subtract, %T{data: %Expr{id: ^id}}, step} ->
+        with {:ok, step} <- integer_constant(step), do: {:ok, -step}
+
+      _ ->
+        :error
+    end
+  end
+
+  defp counter_step(_, _id), do: :error
 
   defp while_parameters(tensors, context, pos) do
     tensors
