@@ -448,11 +448,13 @@ defmodule Nx.Defn.Grad do
     # over the rows of a tensor carries the tensor, and its gradient would be
     # a second tensor of that size updated on every iteration.
     needed? = needed_while_grads(flatten_initial, flatten_arg, flatten_body, to_grad)
+    needed = fn entries -> for {entry, true} <- Enum.zip(entries, needed?), do: entry end
+    needed_initial = needed.(flatten_initial)
 
     gs =
-      for {g, init, true} <- Enum.zip([gs, flatten_initial, needed?]) do
+      Enum.zip_with(needed.(gs), needed_initial, fn g, init ->
         g |> Nx.broadcast(init) |> Nx.as_type(Nx.Type.to_floating(init.type))
-      end
+      end)
 
     n_args = length(flatten_initial)
 
@@ -468,14 +470,15 @@ defmodule Nx.Defn.Grad do
         end)
 
       # The bodies have the grad_arg as their gradient, recursively.
-      while_grads =
-        for({out, true} <- Enum.zip(flatten_body, needed?), do: out)
-        |> Enum.zip(grad_args)
-        |> Map.new(fn {out, g} -> {out.data.id, [g]} end)
+      {while_grads, []} =
+        Enum.reduce(needed.(flatten_body), {%{}, grad_args}, fn arg, {grads, [g | gs]} ->
+          {Map.put(grads, arg.data.id, [g]), gs}
+        end)
 
       # Now grad over each input.
       {grad_body, _} =
-        for({arg, true} <- Enum.zip(flatten_arg, needed?), do: arg)
+        flatten_arg
+        |> needed.()
         |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}}, parents, &2))
 
       {grad_args, pos_after_grads, grad_body}
@@ -552,10 +555,9 @@ defmodule Nx.Defn.Grad do
 
     # Now set the computed gradients for each input.
     {grads, []} =
-      for {arg, true} <- Enum.zip(flatten_initial, needed?),
-          reduce: {grads, Tuple.to_list(while_gs)} do
-        {grads, [g | gs]} -> {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
-      end
+      Enum.reduce(needed_initial, {grads, Tuple.to_list(while_gs)}, fn arg, {grads, [g | gs]} ->
+        {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
+      end)
 
     grads
   end
