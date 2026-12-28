@@ -436,16 +436,31 @@ defmodule Nx.Defn.Grad do
     grads
   end
 
-  defp update_grads(:while, [initial, arg, condition, body], _ans, gs, _to_grad_ids, grads) do
+  defp update_grads(:while, [initial, arg, condition, body], _ans, gs, to_grad_ids, grads) do
     gs = List.wrap(gs)
     flatten_initial = Composite.flatten_list([initial])
     context = hd(flatten_initial).data.context
     arg_context = condition.data.context
 
+    # The entries whose gradient something needs: those whose initial value
+    # depends on what is being differentiated, and those whose gradient
+    # reaches the gradient of such an entry through the body.
+    needed? =
+      if System.get_env("WG_PRUNE") == "1" do
+        needed_grads(
+          flatten_initial,
+          Composite.flatten_list([arg]),
+          Composite.flatten_list([body]),
+          to_grad_ids
+        )
+      else
+        Enum.map(flatten_initial, fn _ -> true end)
+      end
+
     gs =
-      Enum.zip_with(gs, flatten_initial, fn g, init ->
+      for {g, init, true} <- Enum.zip([gs, flatten_initial, needed?]) do
         g |> Nx.broadcast(init) |> Nx.as_type(Nx.Type.to_floating(init.type))
-      end)
+      end
 
     n_args = length(flatten_initial)
 
@@ -461,15 +476,16 @@ defmodule Nx.Defn.Grad do
         end)
 
       # The bodies have the grad_arg as their gradient, recursively.
-      {while_grads, []} =
-        Composite.reduce(body, {%{}, grad_args}, fn arg, {grads, [g | gs]} ->
-          {Map.put(grads, arg.data.id, [g]), gs}
-        end)
+      needed_body = for {out, true} <- Enum.zip(Composite.flatten_list([body]), needed?), do: out
+
+      while_grads =
+        needed_body
+        |> Enum.zip(grad_args)
+        |> Enum.reduce(%{}, fn {out, g}, grads -> Map.put(grads, out.data.id, [g]) end)
 
       # Now grad over each input.
       {grad_body, _} =
-        [arg]
-        |> Composite.flatten_list()
+        for({arg, true} <- Enum.zip(Composite.flatten_list([arg]), needed?), do: arg)
         |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}}, parents, &2))
 
       {grad_args, pos_after_grads, grad_body}
@@ -600,9 +616,10 @@ defmodule Nx.Defn.Grad do
 
     # Now set the computed gradients for each input.
     {grads, []} =
-      Enum.reduce(flatten_initial, {grads, Tuple.to_list(while_gs)}, fn arg, {grads, [g | gs]} ->
-        {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
-      end)
+      for {arg, true} <- Enum.zip(flatten_initial, needed?),
+          reduce: {grads, Tuple.to_list(while_gs)} do
+        {grads, [g | gs]} -> {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
+      end
 
     grads
   end
@@ -728,6 +745,57 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(_, _), do: nil
 
   defp stop_grad(expr), do: Expr.metadata(expr, %{stop_grad: true, inspect: :stop_grad})
+
+  defp needed_grads(initial, args, body, {to_grad, _ids}) do
+    targets = MapSet.new(Composite.flatten_list([to_grad]), & &1.data.id)
+
+    {needed?, _} =
+      Enum.map_reduce(initial, %{}, fn initial, seen ->
+        {found, seen} = reached(initial, targets, seen)
+        {MapSet.size(found) > 0, seen}
+      end)
+
+    arg_ids = Enum.map(args, & &1.data.id)
+    {uses, _} = Enum.map_reduce(body, %{}, &reached(&1, MapSet.new(arg_ids), &2))
+    close_needed(needed?, arg_ids, uses)
+  end
+
+  # The gradient of an entry adds to the gradient of every entry its step of
+  # the body reads, so it is needed when one of those is.
+  defp close_needed(needed?, arg_ids, uses) do
+    needed_ids = for {id, true} <- Enum.zip(arg_ids, needed?), into: MapSet.new(), do: id
+
+    next =
+      Enum.zip_with(needed?, uses, fn needed?, uses ->
+        needed? or not MapSet.disjoint?(uses, needed_ids)
+      end)
+
+    if next == needed?, do: needed?, else: close_needed(next, arg_ids, uses)
+  end
+
+  # The ids among `targets` that `expr` is computed from.
+  defp reached(%T{data: %Expr{id: id}} = expr, targets, seen) do
+    case seen do
+      %{^id => found} ->
+        {found, seen}
+
+      %{} ->
+        {found, seen} =
+          if MapSet.member?(targets, id) do
+            {MapSet.new([id]), seen}
+          else
+            {_, acc} =
+              Tree.apply_args(expr, :scope, {MapSet.new(), seen}, fn arg, {found, seen} ->
+                {below, seen} = reached(arg, targets, seen)
+                {arg, {MapSet.union(found, below), seen}}
+              end)
+
+            acc
+          end
+
+        {found, Map.put(seen, id, found)}
+    end
+  end
 
   defp while_parameters(tensors, context, pos) do
     tensors
