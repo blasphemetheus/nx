@@ -4530,12 +4530,23 @@ defmodule Nx.Defn.GradTest do
       Nx.sum(out)
     end
 
+    defn residual_layers_until_via_while(weights, input, steps) do
+      {out, _, _, _} =
+        while {out = input, weights, i = 0, steps}, i < steps do
+          {out + Nx.tanh(Nx.dot(out, weights[i])) / 4, weights, i + 1, steps}
+        end
+
+      Nx.sum(out)
+    end
+
     test "computes gradient for more iterations than states are kept" do
       input = Nx.cos(Nx.iota({2, 3}, type: :f32, names: [:batch, :feature]))
 
-      # The gradient keeps the states of 8 iterations. With 9, 20 and 23
-      # iterations they are 2 and 3 apart, and the last run is shorter.
-      for steps <- [8, 9, 20, 23] do
+      # The gradient keeps 8 states. Up to 9 iterations no step is taken
+      # twice, up to 45 none is taken three times, and 50 take some four times.
+      # When the number of iterations is an argument, the kept states of 9, 20
+      # and 23 iterations are 2 and 3 apart, and the last run is shorter.
+      for steps <- [1, 2, 8, 9, 20, 23, 50] do
         weights = Nx.sin(Nx.iota({steps, 3, 3}, type: :f32))
 
         unrolled = fn weights ->
@@ -4550,6 +4561,11 @@ defmodule Nx.Defn.GradTest do
 
         assert_all_close(
           Nx.Defn.grad(weights, &residual_layers_via_while(&1, input, steps: steps)),
+          expected
+        )
+
+        assert_all_close(
+          Nx.Defn.grad(weights, &residual_layers_until_via_while(&1, input, steps)),
           expected
         )
       end
