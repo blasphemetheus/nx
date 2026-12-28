@@ -4584,6 +4584,61 @@ defmodule Nx.Defn.GradTest do
       end)
     end
 
+    defn power_until_via_while(x, limit) do
+      {acc, _, _} =
+        while {acc = Nx.tensor(1.0, type: :f32), x, limit}, acc < limit do
+          {acc * x, x, limit}
+        end
+
+      acc
+    end
+
+    test "computes gradient when the number of iterations depends on the data" do
+      # 1.5 passes 100 at the 12th power, and the gradient of x^12 is 12 * x^11.
+      x = Nx.tensor(1.5)
+      assert_all_close(power_until_via_while(x, 100.0), 1.5 ** 12)
+      assert_all_close(Nx.Defn.grad(x, &power_until_via_while(&1, 100.0)), 12 * 1.5 ** 11)
+    end
+
+    defn power_counting_down_via_while(x) do
+      {acc, _, _} =
+        while {acc = Nx.tensor(1.0, type: :f32), i = 20, x}, i > 0 do
+          {acc * x, i - 2, x}
+        end
+
+      acc
+    end
+
+    defn polynomial_via_generator(x, coefficients) do
+      {acc, _} =
+        while {acc = Nx.tensor(0.0, type: :f32), x}, coefficient <- coefficients do
+          {acc * x + coefficient, x}
+        end
+
+      acc
+    end
+
+    defn grad_polynomial_via_generator(x, coefficients) do
+      grad(x, &polynomial_via_generator(&1, coefficients))
+    end
+
+    test "computes gradient for loops that count to a constant" do
+      # 10 iterations, and the gradient of x^10 is 10 * x^9.
+      x = Nx.tensor(1.1)
+      assert_all_close(Nx.Defn.grad(x, &power_counting_down_via_while/1), 10 * 1.1 ** 9)
+
+      coefficients = Nx.cos(Nx.iota({12}, type: :f32))
+
+      unrolled = fn x ->
+        Enum.reduce(0..11, 0.0, &Nx.add(Nx.multiply(&2, x), coefficients[&1]))
+      end
+
+      assert_all_close(
+        grad_polynomial_via_generator(x, coefficients),
+        Nx.Defn.grad(x, unrolled)
+      )
+    end
+
     test "computes gradient when the body changes nothing" do
       assert_equal(grad_while_never_runs(Nx.tensor([1.0, 2.0]), 5.0), Nx.tensor([2.0, 4.0]))
     end
