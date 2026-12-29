@@ -12,6 +12,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <queue>
 #include <random>
 #include <sstream>
 #include <string>
@@ -227,30 +228,56 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
         dataflow.GetFlattenedValueSet(computation->root_instruction());
     for (const HloValue* value : root_values.values()) live.insert(value);
 
+    // The instructions whose cost depends on a value: its readers and the
+    // instruction that defines it.
+    absl::flat_hash_map<const HloValue*, std::vector<HloInstruction*>> touches;
+    for (HloInstruction* hlo : post_order) {
+      for (const HloValue* value : reads[hlo]) touches[value].push_back(hlo);
+      for (const HloValue* value : defines[hlo]) touches[value].push_back(hlo);
+    }
+
+    // A ready instruction has one current cost. The queue may also hold
+    // entries with an earlier cost, which are skipped when they come out.
+    using Entry = std::tuple<int64_t, int64_t, HloInstruction*>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+    absl::flat_hash_map<const HloInstruction*, int64_t> cost;
+    auto push = [&](HloInstruction* candidate) {
+      int64_t added = 0;
+      for (const HloValue* value : reads[candidate]) {
+        if (!live.contains(value)) added += (*size_function_)(*value);
+      }
+      for (const HloValue* value : defines[candidate]) {
+        if (live.contains(value)) added -= (*size_function_)(*value);
+      }
+      auto found = cost.find(candidate);
+      if (found != cost.end() && found->second == added) return;
+      cost[candidate] = added;
+      queue.emplace(added, -index.at(candidate), candidate);
+    };
+    auto changed = [&](const HloValue* value) {
+      auto found = touches.find(value);
+      if (found == touches.end()) return;
+      for (HloInstruction* candidate : found->second) {
+        if (cost.contains(candidate)) push(candidate);
+      }
+    };
+    for (HloInstruction* hlo : ready) push(hlo);
+
     std::vector<HloInstruction*> undone;
     undone.reserve(post_order.size());
-    while (!ready.empty()) {
-      size_t chosen = 0;
-      std::pair<int64_t, int64_t> lowest;
-      for (size_t i = 0; i < ready.size(); ++i) {
-        int64_t added = 0;
-        for (const HloValue* value : reads[ready[i]]) {
-          if (!live.contains(value)) added += (*size_function_)(*value);
-        }
-        for (const HloValue* value : defines[ready[i]]) {
-          if (live.contains(value)) added -= (*size_function_)(*value);
-        }
-        std::pair<int64_t, int64_t> key = {added, -index.at(ready[i])};
-        if (i == 0 || key < lowest) {
-          lowest = key;
-          chosen = i;
-        }
-      }
-      HloInstruction* hlo = ready[chosen];
-      ready.erase(ready.begin() + chosen);
+    while (!queue.empty()) {
+      auto [added, negative_index, hlo] = queue.top();
+      queue.pop();
+      auto found = cost.find(hlo);
+      if (found == cost.end() || found->second != added) continue;
+      cost.erase(found);
       undone.push_back(hlo);
-      for (const HloValue* value : reads[hlo]) live.insert(value);
-      for (const HloValue* value : defines[hlo]) live.erase(value);
+      for (const HloValue* value : reads[hlo]) {
+        if (live.insert(value).second) changed(value);
+      }
+      for (const HloValue* value : defines[hlo]) {
+        if (live.erase(value) > 0) changed(value);
+      }
       absl::flat_hash_set<HloInstruction*> before(hlo->operands().begin(),
                                                   hlo->operands().end());
       for (HloInstruction* predecessor : hlo->control_predecessors()) {
@@ -262,7 +289,7 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
                   return index.at(a) < index.at(b);
                 });
       for (HloInstruction* operand : sorted) {
-        if (--waiting[operand] == 0) ready.push_back(operand);
+        if (--waiting[operand] == 0) push(operand);
       }
     }
     std::reverse(undone.begin(), undone.end());
