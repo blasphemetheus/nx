@@ -5,6 +5,7 @@
 // and by three candidate orderings.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -285,21 +286,47 @@ int Probe(const std::string& path) {
           {"smallest history first, eager", &smallest_eager},
           {"list, lazy, eager", &list_lazy_eager},
       };
-  std::cout << path << " (" << module->entry_computation()->instruction_count()
-            << " instructions)" << std::endl;
+  const int64_t count = module->entry_computation()->instruction_count();
+  std::cout << path << " (" << count << " instructions)" << std::endl;
+  auto analysis = HloAliasAnalysis::Run(module.get(), &alias_info);
+  if (!analysis.ok()) {
+    std::cout << "  " << analysis.status().ToString() << std::endl;
+    return 1;
+  }
+  std::unique_ptr<HloAliasAnalysis> alias_analysis =
+      std::move(analysis).value();
+  // One line per file for scripts: the peaks in MiB, then the milliseconds
+  // each algorithm took to choose its order, simulation excluded.
+  std::ostringstream peaks, times;
   for (const auto& [name, algorithm] : algorithms) {
+    auto start = std::chrono::steady_clock::now();
+    auto ordered = algorithm->Run(module.get(), *alias_analysis, {}, nullptr);
+    double milliseconds = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - start)
+                              .count();
     int64_t peak = 0;
-    auto schedule = ScheduleModule(module.get(), *algorithm, {}, &peak);
-    if (!schedule.ok()) {
+    auto schedule = algorithm->Run(module.get(), *alias_analysis, {}, &peak);
+    if (!ordered.ok() || !schedule.ok()) {
       std::cout << "  " << name << ": " << schedule.status().ToString()
                 << std::endl;
+      peaks << "\tfailed";
+      times << "\tfailed";
       continue;
     }
     auto verified = schedule->Verify();
-    std::cout << "  " << name << ": " << peak / 1048576.0 << " MiB"
+    std::cout << "  " << name << ": " << peak / 1048576.0 << " MiB, "
+              << milliseconds << " ms"
               << (verified.ok() ? "" : " (schedule does not verify)")
               << std::endl;
+    if (verified.ok()) {
+      peaks << "\t" << peak / 1048576.0;
+    } else {
+      peaks << "\tinvalid";
+    }
+    times << "\t" << milliseconds;
   }
+  std::cout << "TSV\t" << path << "\t" << count << peaks.str() << times.str()
+            << std::endl;
   return 0;
 }
 
