@@ -33,13 +33,13 @@ Choosing this order took about twice as long as the list scheduler at every size
 
 It starts from the cheapest of the four orders. For each instruction that defines bytes it tries two moves, to just after its last operand and to just before its first reader, and keeps a move when the simulated peak drops. It makes at most three passes and tries at most 400 instructions in each.
 
-Every try is one run of the heap simulator, so the cost is of a different order: 1 to 4 ms on the modules above, 0.3 to 1.0 s on modules of about 4,000 instructions, and 6 s at 18,000. It would need a budget or a flag.
+Every try is one run of the heap simulator, so the cost is of a different order: 0.5 to 4 ms on the modules above, 0.2 to 1.0 s on modules of 2,600 to 4,500 instructions, and 6 s at 18,000. It would need a budget or a flag.
 
 ### Other programs
 
-On eight ordinary JAX gradients (dense stacks with ReLU, GELU and tanh, residual blocks, layer normalization, convolutions, attention and an autoencoder) the candidate gives the same peak as the list scheduler, which is already the cheapest of the three there.
+On ten ordinary JAX gradients (dense stacks with ReLU, GELU and tanh, residual blocks, layer normalization, convolutions, attention and an autoencoder) the candidate gives the same peak as the list scheduler to within 1 KiB, and the list scheduler is already the cheapest of the three there.
 
-On 360 small synthetic graphs (random graphs, trees, branches from one source, forward and backward chains) the candidate on its own is worse than the cheapest of the existing three on 167 and better on 30. It is only useful as one more candidate for the simulator to choose from, not in place of any of them. The local search lowered the chosen peak on 67 of these graphs and cannot raise it.
+On 360 small synthetic graphs (random graphs, trees, branches from one source, forward and backward chains) the candidate on its own is worse than the cheapest of the existing three on 167 and better on 30. It is only useful as one more candidate for the simulator to choose from, not in place of any of them. The local search lowered the chosen peak on 68 of these graphs and cannot raise it.
 
 ### Question
 
