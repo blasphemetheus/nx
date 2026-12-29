@@ -78,7 +78,25 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
       HloComputation* computation,
       const HloAliasAnalysis& alias_analysis) const override {
     std::vector<HloInstruction*> order;
-    if (candidate_ == Candidate::kListLazyEager) {
+    // PROBE_MAPS=1 selects the versions that key their tables by pointer, kept
+    // to time against the ones that index vectors by instruction and value id.
+    const bool by_id = std::getenv("PROBE_MAPS") == nullptr;
+    if (candidate_ == Candidate::kListLazyEager && by_id) {
+      auto listed = list_.Run(computation, alias_analysis);
+      if (!listed.ok()) return listed.status();
+      std::vector<int64_t> position(Slots(computation), 0);
+      int64_t next = 0;
+      for (HloInstruction* hlo : listed->instructions()) {
+        position[hlo->local_id()] = next++;
+      }
+      auto status = Walk(computation,
+                         [&](const HloInstruction* a, const HloInstruction* b) {
+                           return position[a->local_id()] <
+                                  position[b->local_id()];
+                         },
+                         &order);
+      if (!status.ok()) return status;
+    } else if (candidate_ == Candidate::kListLazyEager) {
       auto listed = list_.Run(computation, alias_analysis);
       if (!listed.ok()) return listed.status();
       absl::flat_hash_map<const HloInstruction*, int64_t> position;
@@ -92,18 +110,229 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
                          &order);
       if (!status.ok()) return status;
     } else if (candidate_ == Candidate::kBackwardEager) {
-      order = Backward(computation, alias_analysis);
+      order = by_id ? BackwardById(computation, alias_analysis)
+                    : Backward(computation, alias_analysis);
     } else {
       auto status = SmallestHistoryFirst(computation, alias_analysis, &order);
       if (!status.ok()) return status;
     }
     if (candidate_ != Candidate::kSmallestHistory) {
-      order = Eager(computation, alias_analysis, order);
+      order = by_id ? EagerById(computation, alias_analysis, order)
+                    : Eager(computation, alias_analysis, order);
     }
     return HloInstructionSequence(order);
   }
 
  private:
+  // One more than the largest instruction id in the computation.
+  static int64_t Slots(HloComputation* computation) {
+    int64_t slots = 0;
+    for (const HloInstruction* hlo : computation->instructions()) {
+      slots = std::max<int64_t>(slots, hlo->local_id() + 1);
+    }
+    return slots;
+  }
+
+  // One more than the largest value id in the module.
+  static int64_t ValueSlots(const HloDataflowAnalysis& dataflow) {
+    int64_t slots = 0;
+    for (const HloValue* value : dataflow.values()) {
+      slots = std::max<int64_t>(slots, value->id() + 1);
+    }
+    return slots;
+  }
+
+  // Backward() with every table a vector indexed by instruction or value id.
+  std::vector<HloInstruction*> BackwardById(
+      HloComputation* computation,
+      const HloAliasAnalysis& alias_analysis) const {
+    const HloDataflowAnalysis& dataflow = alias_analysis.dataflow_analysis();
+    std::vector<HloInstruction*> post_order =
+        computation->MakeInstructionPostOrder();
+    const int64_t slots = Slots(computation);
+    const int64_t value_slots = ValueSlots(dataflow);
+    std::vector<int64_t> index(slots, 0), waiting(slots, 0), cost(slots, 0);
+    std::vector<char> queued(slots, 0), live(value_slots, 0);
+    std::vector<std::vector<const HloValue*>> reads(slots), defines(slots);
+    std::vector<std::vector<HloInstruction*>> touches(value_slots);
+    std::vector<int64_t> seen(value_slots, -1), bytes(value_slots, 0);
+    std::vector<HloInstruction*> ready;
+    int64_t next = 0;
+    for (HloInstruction* hlo : post_order) {
+      const int64_t id = hlo->local_id();
+      index[id] = next++;
+      int64_t after = hlo->users().size();
+      for (const HloInstruction* successor : hlo->control_successors()) {
+        if (std::find(hlo->users().begin(), hlo->users().end(), successor) ==
+            hlo->users().end()) {
+          ++after;
+        }
+      }
+      waiting[id] = after;
+      if (after == 0) ready.push_back(hlo);
+      for (const HloInstruction* operand : hlo->operands()) {
+        const HloValueSet value_set = dataflow.GetFlattenedValueSet(operand);
+        for (const HloValue* value : value_set.values()) {
+          if (Ignored(value->defining_instruction())) continue;
+          if (seen[value->id()] == id) continue;
+          seen[value->id()] = id;
+          bytes[value->id()] = (*size_function_)(*value);
+          reads[id].push_back(value);
+          touches[value->id()].push_back(hlo);
+        }
+      }
+      if (Ignored(hlo)) continue;
+      const HloValueSet value_set = dataflow.GetFlattenedValueSet(hlo);
+      for (const HloValue* value : value_set.values()) {
+        if (value->defining_instruction() != hlo) continue;
+        bytes[value->id()] = (*size_function_)(*value);
+        defines[id].push_back(value);
+        touches[value->id()].push_back(hlo);
+      }
+    }
+    const HloValueSet root_values =
+        dataflow.GetFlattenedValueSet(computation->root_instruction());
+    for (const HloValue* value : root_values.values()) live[value->id()] = 1;
+
+    using Entry = std::tuple<int64_t, int64_t, HloInstruction*>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+    auto push = [&](HloInstruction* candidate) {
+      const int64_t id = candidate->local_id();
+      int64_t added = 0;
+      for (const HloValue* value : reads[id]) {
+        if (!live[value->id()]) added += bytes[value->id()];
+      }
+      for (const HloValue* value : defines[id]) {
+        if (live[value->id()]) added -= bytes[value->id()];
+      }
+      if (queued[id] && cost[id] == added) return;
+      queued[id] = 1;
+      cost[id] = added;
+      queue.emplace(added, -index[id], candidate);
+    };
+    auto changed = [&](const HloValue* value) {
+      for (HloInstruction* candidate : touches[value->id()]) {
+        if (queued[candidate->local_id()]) push(candidate);
+      }
+    };
+    for (HloInstruction* hlo : ready) push(hlo);
+
+    std::vector<HloInstruction*> undone, before;
+    undone.reserve(post_order.size());
+    while (!queue.empty()) {
+      auto [added, negative_index, hlo] = queue.top();
+      queue.pop();
+      const int64_t id = hlo->local_id();
+      if (!queued[id] || cost[id] != added) continue;
+      queued[id] = 0;
+      undone.push_back(hlo);
+      for (const HloValue* value : reads[id]) {
+        if (!live[value->id()]) {
+          live[value->id()] = 1;
+          changed(value);
+        }
+      }
+      for (const HloValue* value : defines[id]) {
+        if (live[value->id()]) {
+          live[value->id()] = 0;
+          changed(value);
+        }
+      }
+      before.assign(hlo->operands().begin(), hlo->operands().end());
+      for (HloInstruction* predecessor : hlo->control_predecessors()) {
+        before.push_back(predecessor);
+      }
+      std::sort(before.begin(), before.end(),
+                [&](const HloInstruction* a, const HloInstruction* b) {
+                  return index[a->local_id()] < index[b->local_id()];
+                });
+      before.erase(std::unique(before.begin(), before.end()), before.end());
+      for (HloInstruction* operand : before) {
+        if (--waiting[operand->local_id()] == 0) push(operand);
+      }
+    }
+    std::reverse(undone.begin(), undone.end());
+    return undone;
+  }
+
+  // Eager() with every table a vector indexed by instruction or value id, and
+  // the bytes an instruction defines worked out once.
+  std::vector<HloInstruction*> EagerById(
+      HloComputation* computation, const HloAliasAnalysis& alias_analysis,
+      const std::vector<HloInstruction*>& order) const {
+    const HloDataflowAnalysis& dataflow = alias_analysis.dataflow_analysis();
+    const int64_t slots = Slots(computation);
+    const int64_t value_slots = ValueSlots(dataflow);
+    std::vector<std::vector<const HloValue*>> uses(slots);
+    std::vector<int64_t> unscheduled(value_slots, 0), seen(value_slots, -1);
+    std::vector<int64_t> bytes(value_slots, 0), defined(slots, 0);
+    std::vector<char> placed(slots, 0);
+    for (HloInstruction* hlo : order) {
+      const int64_t id = hlo->local_id();
+      defined[id] = Defined(hlo, alias_analysis);
+      for (const HloInstruction* operand : hlo->operands()) {
+        const HloValueSet value_set = dataflow.GetFlattenedValueSet(operand);
+        for (const HloValue* value : value_set.values()) {
+          if (Ignored(value->defining_instruction())) continue;
+          if (seen[value->id()] == id) continue;
+          seen[value->id()] = id;
+          bytes[value->id()] = (*size_function_)(*value);
+          uses[id].push_back(value);
+          ++unscheduled[value->id()];
+        }
+      }
+    }
+    HloInstruction* root = computation->root_instruction();
+    const HloValueSet root_values = dataflow.GetFlattenedValueSet(root);
+    for (const HloValue* value : root_values.values()) {
+      ++unscheduled[value->id()];
+    }
+
+    std::vector<HloInstruction*> result;
+    result.reserve(order.size());
+    auto ready = [&](const HloInstruction* hlo) {
+      if (placed[hlo->local_id()] || hlo == root) return false;
+      for (const HloInstruction* operand : hlo->operands()) {
+        if (!placed[operand->local_id()]) return false;
+      }
+      for (const HloInstruction* before : hlo->control_predecessors()) {
+        if (!placed[before->local_id()]) return false;
+      }
+      return true;
+    };
+    auto worthwhile = [&](const HloInstruction* hlo) {
+      const int64_t id = hlo->local_id();
+      if (defined[id] == 0) return true;
+      int64_t freed = 0;
+      for (const HloValue* value : uses[id]) {
+        if (unscheduled[value->id()] == 1) freed += bytes[value->id()];
+      }
+      return freed > defined[id];
+    };
+    std::function<void(HloInstruction*)> place = [&](HloInstruction* hlo) {
+      placed[hlo->local_id()] = 1;
+      result.push_back(hlo);
+      for (const HloValue* value : uses[hlo->local_id()]) {
+        --unscheduled[value->id()];
+      }
+      std::vector<HloInstruction*> nearby(hlo->users().begin(),
+                                          hlo->users().end());
+      for (HloInstruction* after : hlo->control_successors()) {
+        nearby.push_back(after);
+      }
+      for (HloInstruction* operand : hlo->operands()) {
+        for (HloInstruction* user : operand->users()) nearby.push_back(user);
+      }
+      for (HloInstruction* candidate : nearby) {
+        if (ready(candidate) && worthwhile(candidate)) place(candidate);
+      }
+    };
+    for (HloInstruction* hlo : order) {
+      if (!placed[hlo->local_id()]) place(hlo);
+    }
+    return result;
+  }
+
   static absl::Status Walk(HloComputation* computation,
                            const HloInstruction::CompareFunction& compare,
                            std::vector<HloInstruction*>* order) {
