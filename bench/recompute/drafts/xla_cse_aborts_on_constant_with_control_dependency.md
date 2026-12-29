@@ -1,4 +1,4 @@
-Draft for openxla/xla. Not posted.
+Posted 2026-12-28 as https://github.com/openxla/xla/issues/56378.
 
 Title: [XLA] HloCSE aborts when one of two equal constants has a control dependency
 
