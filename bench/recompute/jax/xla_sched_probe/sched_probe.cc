@@ -956,7 +956,7 @@ int Probe(const std::string& path) {
   }
   // One line per file for scripts: the peaks in MiB, then the milliseconds
   // each algorithm took to choose its order, simulation excluded.
-  std::ostringstream peaks, times;
+  std::ostringstream peaks, times, simulations;
   for (const auto& [name, algorithm] : algorithms) {
     auto start = std::chrono::steady_clock::now();
     auto ordered = algorithm->Run(module.get(), *alias_analysis, {}, nullptr);
@@ -983,8 +983,18 @@ int Probe(const std::string& path) {
       peaks << "\tinvalid";
     }
     times << "\t" << milliseconds;
+    // What XLA pays to compare a candidate: one heap simulation of its order.
+    start = std::chrono::steady_clock::now();
+    auto simulated = HeapSimulator::MinimumMemoryForModule(
+        *ordered, *alias_analysis, &alias_info, &size_function);
+    simulations << "\t"
+                << std::chrono::duration<double, std::milli>(
+                       std::chrono::steady_clock::now() - start)
+                       .count();
   }
   std::cout << "TSV\t" << path << "\t" << count << peaks.str() << times.str()
+            << std::endl;
+  std::cout << "SIM\t" << path << "\t" << count << simulations.str()
             << std::endl;
   return 0;
 }
