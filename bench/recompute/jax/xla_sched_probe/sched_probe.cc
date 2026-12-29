@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -313,7 +314,7 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
     }
 
     std::mt19937 generator(301);
-    for (int sweep = 0; sweep < 3; ++sweep) {
+    for (int sweep = 0; sweep < sweeps_; ++sweep) {
       std::vector<HloInstruction*> chosen = movable;
       if (chosen.size() > sample_) {
         std::shuffle(chosen.begin(), chosen.end(), generator);
@@ -386,6 +387,8 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
   CandidateScheduler candidate_;
   bool with_candidate_;
   size_t sample_;
+  // LOCAL_SWEEPS overrides the number of sweeps.
+  int sweeps_ = std::getenv("LOCAL_SWEEPS") ? std::atoi(std::getenv("LOCAL_SWEEPS")) : 3;
 };
 
 int Probe(const std::string& path) {
@@ -412,8 +415,11 @@ int Probe(const std::string& path) {
                                     Candidate::kSmallestHistoryEager);
   CandidateScheduler list_lazy_eager(&alias_info, &size_function,
                                      Candidate::kListLazyEager);
-  LocalSearchScheduler local(&alias_info, &size_function, false, 400);
-  LocalSearchScheduler local_four(&alias_info, &size_function, true, 400);
+  // LOCAL_SAMPLE overrides how many instructions a sweep tries.
+  const size_t sample =
+      std::getenv("LOCAL_SAMPLE") ? std::atoi(std::getenv("LOCAL_SAMPLE")) : 400;
+  LocalSearchScheduler local(&alias_info, &size_function, false, sample);
+  LocalSearchScheduler local_four(&alias_info, &size_function, true, sample);
   std::vector<std::pair<std::string, const ModuleSchedulerAlgorithm*>>
       algorithms = {
           {"list", &list},
