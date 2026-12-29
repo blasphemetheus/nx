@@ -9,8 +9,17 @@ candidates = [
   {"smallest history, eager", 4},
   {"list, lazy, eager", 5},
   {"local from XLA's pick", 6},
-  {"local from best of four", 7}
+  {"local from best of four", 7},
+  {"backward, eager", 8},
+  {"repair from best of five", 9}
 ]
+
+# The lower bound sched_probe prints for each file.
+bounds =
+  for path <- System.argv(), "BOUND\t" <> line <- File.stream!(path), into: %{} do
+    [file, bound, _ms] = String.split(String.trim(line), "\t")
+    {Path.basename(file, ".txt"), bound |> Float.parse() |> elem(0)}
+  end
 
 rows =
   for path <- System.argv(),
@@ -61,7 +70,19 @@ for {family, rows} <- Enum.group_by(rows, & &1.family) |> Enum.sort() do
   IO.puts("  XLA's pick came from: list #{wins[0] || 0}, dfs #{wins[1] || 0}, post-order #{wins[2] || 0}\n")
 end
 
-IO.puts("Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager, local, local from four)")
+# Five candidates: XLA's three, list-lazy-eager and backward-eager.
+five = fn row -> Enum.min(Enum.take(row.peaks, 3) ++ [Enum.at(row.peaks, 5), Enum.at(row.peaks, 8)]) end
+pick = fn row -> row.peaks |> Enum.take(3) |> Enum.min() end
+repaired = fn row -> Enum.at(row.peaks, 9) end
+gated? = fn row -> five.(row) <= Map.get(bounds, row.name, 0.0) * 1.0001 end
+
+IO.puts("All #{length(rows)} graphs")
+IO.puts("  best of five below XLA's pick on #{Enum.count(rows, &(five.(&1) < pick.(&1) * 0.9999))}, mean ratio #{round2.(Enum.sum(Enum.map(rows, &(five.(&1) / pick.(&1)))) / length(rows))}")
+IO.puts("  repair below the best of five on #{Enum.count(rows, &(repaired.(&1) < five.(&1) * 0.9999))}, mean ratio to XLA's pick #{round2.(Enum.sum(Enum.map(rows, &(repaired.(&1) / pick.(&1)))) / length(rows))}")
+skipped = Enum.filter(rows, gated?)
+IO.puts("  best of five already at the lower bound on #{length(skipped)}; repair found a gain on #{Enum.count(skipped, &(repaired.(&1) < five.(&1) * 0.9999))} of those\n")
+
+IO.puts("Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager, local, local from four, backward eager, repair from five)")
 
 for row <- Enum.sort_by(rows, & &1.count) |> Enum.take(-12) do
   IO.puts("  #{String.pad_trailing(row.name, 22)} #{String.pad_leading(Integer.to_string(row.count), 7)} instr  " <> Enum.map_join(row.times, "  ", &(&1 |> round2.() |> to_string() |> String.pad_leading(10))))

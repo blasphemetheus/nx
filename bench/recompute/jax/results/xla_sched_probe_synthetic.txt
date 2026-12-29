@@ -1,4 +1,4 @@
-366 graphs
+368 graphs
 
 ckpt (60 graphs, 41 to 255 instructions)
   smallest history         better 0, equal 5, worse 55; mean ratio 1.06; best 1.0 (ckpt_031: 8.53223 vs 8.53223); worst 1.24 (ckpt_052: 5.11426 vs 4.11523)
@@ -6,14 +6,18 @@ ckpt (60 graphs, 41 to 255 instructions)
   list, lazy, eager        better 1, equal 59, worse 0; mean ratio 1.0; best 0.93 (ckpt_025: 2.41016 vs 2.59375); worst 1.0 (ckpt_060: 3.61133 vs 3.61133)
   local from XLA's pick    better 1, equal 59, worse 0; mean ratio 1.0; best 0.93 (ckpt_025: 2.41016 vs 2.59375); worst 1.0 (ckpt_060: 3.61133 vs 3.61133)
   local from best of four  better 1, equal 59, worse 0; mean ratio 1.0; best 0.93 (ckpt_025: 2.41016 vs 2.59375); worst 1.0 (ckpt_060: 3.61133 vs 3.61133)
+  backward, eager          better 2, equal 52, worse 6; mean ratio 1.0; best 0.93 (ckpt_025: 2.41016 vs 2.59375); worst 1.05 (ckpt_004: 5.0332 vs 4.78516)
+  repair from best of five better 2, equal 58, worse 0; mean ratio 1.0; best 0.93 (ckpt_025: 2.41016 vs 2.59375); worst 1.0 (ckpt_060: 3.61133 vs 3.61133)
   XLA's pick came from: list 0, dfs 0, post-order 60
 
 fan (60 graphs, 9 to 55 instructions)
   smallest history         better 7, equal 17, worse 36; mean ratio 1.1; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.85 (fan_033: 2.17676 vs 1.17773)
   smallest history, eager  better 7, equal 17, worse 36; mean ratio 1.1; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.85 (fan_033: 2.17676 vs 1.17773)
   list, lazy, eager        better 0, equal 21, worse 39; mean ratio 1.11; best 1.0 (fan_002: 2.36719 vs 2.36719); worst 1.85 (fan_033: 2.17676 vs 1.17773)
-  local from XLA's pick    better 16, equal 44, worse 0; mean ratio 0.95; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.0 (fan_060: 2.52539 vs 2.52539)
-  local from best of four  better 16, equal 44, worse 0; mean ratio 0.95; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.0 (fan_060: 2.52539 vs 2.52539)
+  local from XLA's pick    better 16, equal 44, worse 0; mean ratio 0.95; best 0.63 (fan_044: 1.31641 vs 2.10059); worst 1.0 (fan_060: 2.52539 vs 2.52539)
+  local from best of four  better 16, equal 44, worse 0; mean ratio 0.95; best 0.63 (fan_044: 1.31641 vs 2.10059); worst 1.0 (fan_060: 2.52539 vs 2.52539)
+  backward, eager          better 22, equal 35, worse 3; mean ratio 0.93; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.02 (fan_049: 2.19434 vs 2.14746)
+  repair from best of five better 22, equal 38, worse 0; mean ratio 0.93; best 0.57 (fan_052: 1.29688 vs 2.26562); worst 1.0 (fan_060: 2.52539 vs 2.52539)
   XLA's pick came from: list 21, dfs 34, post-order 5
 
 grad (60 graphs, 23 to 178 instructions)
@@ -22,31 +26,39 @@ grad (60 graphs, 23 to 178 instructions)
   list, lazy, eager        better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (grad_001: 7.18945 vs 7.18945); worst 1.0 (grad_060: 9.90723 vs 9.90723)
   local from XLA's pick    better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (grad_001: 7.18945 vs 7.18945); worst 1.0 (grad_060: 9.90723 vs 9.90723)
   local from best of four  better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (grad_001: 7.18945 vs 7.18945); worst 1.0 (grad_060: 9.90723 vs 9.90723)
+  backward, eager          better 0, equal 53, worse 7; mean ratio 1.0; best 1.0 (grad_001: 7.18945 vs 7.18945); worst 1.0 (grad_044: 4.45312 vs 4.43848)
+  repair from best of five better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (grad_001: 7.18945 vs 7.18945); worst 1.0 (grad_060: 9.90723 vs 9.90723)
   XLA's pick came from: list 0, dfs 0, post-order 60
 
 random (60 graphs, 37 to 704 instructions)
   smallest history         better 0, equal 6, worse 54; mean ratio 1.24; best 1.0 (random_007: 2.75 vs 2.75); worst 2.08 (random_009: 5.38672 vs 2.58398)
   smallest history, eager  better 15, equal 6, worse 39; mean ratio 1.07; best 0.77 (random_006: 3.19043 vs 4.12793); worst 1.82 (random_053: 2.5127 vs 1.37891)
   list, lazy, eager        better 26, equal 10, worse 24; mean ratio 1.01; best 0.68 (random_039: 20.3086 vs 29.9111); worst 1.43 (random_043: 5.54395 vs 3.86426)
-  local from XLA's pick    better 40, equal 20, worse 0; mean ratio 0.91; best 0.63 (random_049: 6.05078 vs 9.65918); worst 1.0 (random_060: 3.26562 vs 3.26562)
-  local from best of four  better 41, equal 19, worse 0; mean ratio 0.93; best 0.67 (random_039: 19.9951 vs 29.9111); worst 1.0 (random_060: 3.26562 vs 3.26562)
+  local from XLA's pick    better 22, equal 38, worse 0; mean ratio 0.99; best 0.81 (random_032: 5.17969 vs 6.43262); worst 1.0 (random_060: 3.26562 vs 3.26562)
+  local from best of four  better 32, equal 28, worse 0; mean ratio 0.95; best 0.68 (random_039: 20.3086 vs 29.9111); worst 1.0 (random_060: 3.26562 vs 3.26562)
+  backward, eager          better 16, equal 6, worse 38; mean ratio 1.2; best 0.65 (random_049: 6.28223 vs 9.65918); worst 2.55 (random_043: 9.85938 vs 3.86426)
+  repair from best of five better 41, equal 19, worse 0; mean ratio 0.91; best 0.57 (random_049: 5.53223 vs 9.65918); worst 1.0 (random_060: 3.26562 vs 3.26562)
   XLA's pick came from: list 55, dfs 0, post-order 5
 
-scale_ckpt (3 graphs, 814 to 13003 instructions)
-  smallest history         better 0, equal 0, worse 3; mean ratio 1.01; best 1.0 (scale_ckpt_16000: 238.697 vs 238.001); worst 1.01 (scale_ckpt_1000: 17.4551 vs 17.2051)
-  smallest history, eager  better 0, equal 3, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_4000: 61.9404 vs 61.9404)
-  list, lazy, eager        better 0, equal 3, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_4000: 61.9404 vs 61.9404)
-  local from XLA's pick    better 0, equal 3, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_4000: 61.9404 vs 61.9404)
-  local from best of four  better 0, equal 3, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_4000: 61.9404 vs 61.9404)
-  XLA's pick came from: list 0, dfs 0, post-order 3
+scale_ckpt (4 graphs, 814 to 52003 instructions)
+  smallest history         better 0, equal 0, worse 4; mean ratio 1.01; best 1.0 (scale_ckpt_64000: 1040.32 vs 1039.32); worst 1.01 (scale_ckpt_1000: 17.4551 vs 17.2051)
+  smallest history, eager  better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_64000: 1039.32 vs 1039.32)
+  list, lazy, eager        better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_64000: 1039.32 vs 1039.32)
+  local from XLA's pick    better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_64000: 1039.32 vs 1039.32)
+  local from best of four  better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_64000: 1039.32 vs 1039.32)
+  backward, eager          better 0, equal 3, worse 1; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_16000: 238.063 vs 238.001)
+  repair from best of five better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_ckpt_1000: 17.2051 vs 17.2051); worst 1.0 (scale_ckpt_64000: 1039.32 vs 1039.32)
+  XLA's pick came from: list 0, dfs 0, post-order 4
 
-scale_random (3 graphs, 1138 to 18056 instructions)
-  smallest history         better 1, equal 0, worse 2; mean ratio 1.07; best 1.0 (scale_random_4000: 9.625 vs 9.67285); worst 1.16 (scale_random_16000: 13.0615 vs 11.2295)
-  smallest history, eager  better 2, equal 0, worse 1; mean ratio 0.91; best 0.82 (scale_random_1000: 6.93359 vs 8.48047); worst 1.04 (scale_random_16000: 11.7148 vs 11.2295)
-  list, lazy, eager        better 3, equal 0, worse 0; mean ratio 0.99; best 0.98 (scale_random_4000: 9.43457 vs 9.67285); worst 1.0 (scale_random_16000: 11.2236 vs 11.2295)
-  local from XLA's pick    better 1, equal 2, worse 0; mean ratio 0.98; best 0.95 (scale_random_4000: 9.14941 vs 9.67285); worst 1.0 (scale_random_16000: 11.2295 vs 11.2295)
-  local from best of four  better 3, equal 0, worse 0; mean ratio 0.96; best 0.9 (scale_random_1000: 7.67188 vs 8.48047); worst 1.0 (scale_random_16000: 11.2236 vs 11.2295)
-  XLA's pick came from: list 3, dfs 0, post-order 0
+scale_random (4 graphs, 1138 to 72003 instructions)
+  smallest history         better 1, equal 0, worse 3; mean ratio 1.07; best 1.0 (scale_random_4000: 9.625 vs 9.67285); worst 1.16 (scale_random_16000: 13.0615 vs 11.2295)
+  smallest history, eager  better 3, equal 0, worse 1; mean ratio 0.92; best 0.82 (scale_random_1000: 6.93359 vs 8.48047); worst 1.04 (scale_random_16000: 11.7148 vs 11.2295)
+  list, lazy, eager        better 3, equal 0, worse 1; mean ratio 1.02; best 0.98 (scale_random_4000: 9.43457 vs 9.67285); worst 1.11 (scale_random_64000: 20.457 vs 18.4482)
+  local from XLA's pick    better 0, equal 4, worse 0; mean ratio 1.0; best 1.0 (scale_random_1000: 8.48047 vs 8.48047); worst 1.0 (scale_random_64000: 18.4482 vs 18.4482)
+  local from best of four  better 3, equal 1, worse 0; mean ratio 0.99; best 0.98 (scale_random_4000: 9.43457 vs 9.67285); worst 1.0 (scale_random_64000: 18.4482 vs 18.4482)
+  backward, eager          better 0, equal 0, worse 4; mean ratio 18.77; best 1.65 (scale_random_1000: 14.0088 vs 8.48047); worst 48.32 (scale_random_64000: 891.406 vs 18.4482)
+  repair from best of five better 3, equal 1, worse 0; mean ratio 0.93; best 0.79 (scale_random_1000: 6.68848 vs 8.48047); worst 1.0 (scale_random_64000: 18.4482 vs 18.4482)
+  XLA's pick came from: list 3, dfs 0, post-order 1
 
 trap (60 graphs, 9 to 62 instructions)
   smallest history         better 0, equal 0, worse 60; mean ratio 1.54; best 1.2 (trap_029: 1.50195 vs 1.25195); worst 1.99 (trap_042: 2.50488 vs 1.25684)
@@ -54,26 +66,35 @@ trap (60 graphs, 9 to 62 instructions)
   list, lazy, eager        better 0, equal 6, worse 54; mean ratio 1.43; best 1.0 (trap_003: 2.25977 vs 2.25977); worst 1.99 (trap_021: 2.50488 vs 1.25684)
   local from XLA's pick    better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (trap_001: 1.25684 vs 1.25684); worst 1.0 (trap_060: 5.26855 vs 5.26855)
   local from best of four  better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (trap_001: 1.25684 vs 1.25684); worst 1.0 (trap_060: 5.26855 vs 5.26855)
+  backward, eager          better 0, equal 59, worse 1; mean ratio 1.0; best 1.0 (trap_001: 1.25684 vs 1.25684); worst 1.2 (trap_031: 1.5127 vs 1.26562)
+  repair from best of five better 0, equal 60, worse 0; mean ratio 1.0; best 1.0 (trap_001: 1.25684 vs 1.25684); worst 1.0 (trap_060: 5.26855 vs 5.26855)
   XLA's pick came from: list 6, dfs 54, post-order 0
 
 tree (60 graphs, 4 to 523 instructions)
   smallest history         better 1, equal 4, worse 55; mean ratio 1.12; best 0.94 (tree_055: 5.04199 vs 5.3584); worst 1.72 (tree_045: 2.34863 vs 1.3623)
   smallest history, eager  better 1, equal 4, worse 55; mean ratio 1.12; best 0.94 (tree_055: 5.04199 vs 5.3584); worst 1.72 (tree_045: 2.34863 vs 1.3623)
   list, lazy, eager        better 3, equal 7, worse 50; mean ratio 1.08; best 0.94 (tree_055: 5.04199 vs 5.3584); worst 1.43 (tree_044: 3.2002 vs 2.24512)
-  local from XLA's pick    better 10, equal 50, worse 0; mean ratio 0.99; best 0.84 (tree_055: 4.47852 vs 5.3584); worst 1.0 (tree_060: 1.75879 vs 1.75879)
-  local from best of four  better 10, equal 50, worse 0; mean ratio 0.99; best 0.84 (tree_055: 4.47852 vs 5.3584); worst 1.0 (tree_060: 1.75879 vs 1.75879)
+  local from XLA's pick    better 7, equal 53, worse 0; mean ratio 1.0; best 0.89 (tree_055: 4.74316 vs 5.3584); worst 1.0 (tree_060: 1.75879 vs 1.75879)
+  local from best of four  better 8, equal 52, worse 0; mean ratio 1.0; best 0.89 (tree_055: 4.79199 vs 5.3584); worst 1.0 (tree_060: 1.75879 vs 1.75879)
+  backward, eager          better 16, equal 28, worse 16; mean ratio 0.99; best 0.84 (tree_055: 4.47852 vs 5.3584); worst 1.02 (tree_052: 4.84277 vs 4.76465)
+  repair from best of five better 16, equal 44, worse 0; mean ratio 0.99; best 0.84 (tree_055: 4.47852 vs 5.3584); worst 1.0 (tree_060: 1.75879 vs 1.75879)
   XLA's pick came from: list 8, dfs 48, post-order 4
 
-Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager, local, local from four)
-  random_010                 599 instr        0.22         0.1        0.01         0.2        0.43        0.48      386.76       109.5
-  random_058                 623 instr         0.2         0.1        0.01        0.16        0.41        0.47      375.33      108.26
-  random_014                 639 instr        0.23         0.1        0.01        0.18        0.43         0.5       84.27       85.15
-  random_028                 680 instr        0.24        0.11        0.01        0.21        0.47        0.53      426.96      249.86
-  random_039                 701 instr        0.24        0.12        0.01        0.25        0.57        0.58      516.09      278.32
-  random_056                 704 instr        0.26        0.12        0.01        0.27        0.53        0.59       445.3       130.1
-  scale_ckpt_1000            814 instr        0.21        0.12        0.01        0.23        0.46        0.47       129.8      128.53
-  scale_random_1000         1138 instr        0.41        0.18        0.02        0.44        0.91        0.95      262.56      491.76
-  scale_ckpt_4000           3253 instr        0.82        0.48        0.04        1.93        2.94        1.99       620.6      622.94
-  scale_random_4000         4516 instr        1.72        0.75        0.12        3.86        5.73        3.79     3512.05      966.59
-  scale_ckpt_16000         13003 instr        3.66        2.11        0.23       29.74       33.58        8.15     3060.49     3123.29
-  scale_random_16000       18056 instr        8.24        4.41         0.6       58.93        71.0       18.94     6434.68     6129.98
+All 368 graphs
+  best of five below XLA's pick on 74, mean ratio 0.98
+  repair below the best of five on 27, mean ratio to XLA's pick 0.97
+  best of five already at the lower bound on 34; repair found a gain on 1 of those
+
+Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager, local, local from four, backward eager, repair from five)
+  random_014                 639 instr        0.19         0.1        0.01        0.17        0.45         0.5        11.1       11.89        0.87        8.94
+  random_028                 680 instr        0.22        0.11        0.01        0.21        0.47        0.53       18.84       17.29         1.2       33.53
+  random_039                 701 instr        0.23        0.12        0.01        0.25        0.52        0.56       20.09       23.29        2.14       21.57
+  random_056                 704 instr        0.23        0.12        0.01        0.24        0.53        0.56       23.41       16.94        2.11       13.64
+  scale_ckpt_1000            814 instr        0.21        0.12        0.01        0.22        0.46        0.48       19.74       19.63        2.25       16.62
+  scale_random_1000         1138 instr         0.4        0.19        0.02        0.43         0.9        0.91       38.07       31.88        2.64       43.05
+  scale_ckpt_4000           3253 instr        0.83        0.44        0.04        1.99        3.05        1.92       83.85       86.87       30.66       99.98
+  scale_random_4000         4516 instr        1.67        0.79        0.12         4.7        5.96        3.75       153.2      154.16       29.32      107.64
+  scale_ckpt_16000         13003 instr        3.52        2.07        0.24        29.3       33.54        8.15      434.35      463.41       734.4     1100.81
+  scale_random_16000       18056 instr        7.19         3.8        0.73       61.12       72.05       18.05      680.74      722.67      595.05      1392.3
+  scale_ckpt_64000         52003 instr       31.39       14.83        2.18      468.32      481.49       66.38     3647.11      3900.7     13985.2     17041.1
+  scale_random_64000       72003 instr        71.1       33.24        5.81      911.83      969.44      143.86     3735.97     4002.48     10226.3     12964.3

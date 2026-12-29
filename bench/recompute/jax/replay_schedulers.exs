@@ -23,7 +23,8 @@ defmodule Replay do
   import Bitwise
 
   @xla_rules ~w(post list xla)
-  @candidate_rules ~w(honest small sethi given_rev frontend bfs ahead eager lazy slack outputs random local repair anneal genetic segments)
+  @candidate_rules ~w(honest small sethi given_rev frontend bfs ahead eager lazy slack outputs random local repair anneal genetic segments) ++
+                     ~w(back back_e sweep jitter frontier death liu spectral beam rollout mincut coarse local4 repair4)
   # Candidates that cost about as much as one of XLA's own schedulers.
   @cheap_rules ~w(honest small sethi given_rev frontend bfs ahead eager lazy slack outputs)
 
@@ -122,7 +123,7 @@ defmodule Replay do
   # One line per file: the peak of each of XLA's three schedulers, which of
   # them the dump's order is, and the peak of each candidate order.
   defp table(files) do
-    IO.puts(Enum.join(["program", "instr" | @xla_rules] ++ ["dump", "XLA picks" | @candidate_rules] ++ ["cheap best", "exact", "seconds"], " | "))
+    IO.puts(Enum.join(["program", "instr" | @xla_rules] ++ ["dump", "XLA picks" | @candidate_rules] ++ ["cheap best", "exact", "seconds", "bound"], " | "))
 
     for file <- files do
       started = System.monotonic_time(:millisecond)
@@ -135,7 +136,9 @@ defmodule Replay do
       prep = prepare(listing, by_name)
 
       run = fn rule ->
+        began = System.monotonic_time(:microsecond)
         {order, _} = order_for(rule, instructions, by_name, stats, listing, file_order, prep)
+        Process.put({:spent, rule}, Process.get({:spent, rule}, 0) + System.monotonic_time(:microsecond) - began)
         {peak, _area} = score(valid!(order, by_name), prep)
         {order, peak}
       end
@@ -156,10 +159,22 @@ defmodule Replay do
         [Path.basename(file, ".txt"), length(instructions)] ++
           Enum.map(@xla_rules, &mib(elem(xla[&1], 1))) ++
           [mib(dump_peak), mib(pick_peak)] ++
-          Enum.map(candidates, &mib/1) ++ [mib(cheap), exact, div(System.monotonic_time(:millisecond) - started, 1000)]
+          Enum.map(candidates, &mib/1) ++ [mib(cheap), exact, div(System.monotonic_time(:millisecond) - started, 1000), mib(lower_bound(prep))]
 
       IO.puts(Enum.join(cells, " | "))
     end
+
+    # Milliseconds spent choosing orders, summed over the files. The search
+    # rules include the time of the orders they start from.
+    spent = for rule <- @xla_rules ++ ["pick" | @candidate_rules], do: "#{rule}=#{div(Process.get({:spent, rule}, 0), 1000)}"
+    IO.puts("times: " <> Enum.join(spent, " "))
+  end
+
+  # No order can need less than the most any one instruction needs while it
+  # runs: what it reads and what it creates.
+  defp lower_bound(prep) do
+    kept = prep.live_out |> Enum.map(&prep.bytes[&1]) |> Enum.sum()
+    prep.names |> Enum.map(fn name -> prep.bytes[name] + (prep.uses[name] |> Enum.map(&prep.bytes[&1]) |> Enum.sum()) end) |> Enum.max(fn -> 0 end) |> max(kept)
   end
 
   # The search methods start from the order XLA would pick today, the
@@ -188,6 +203,20 @@ defmodule Replay do
       "slack" -> {eager(lazy(plain.("list"), instructions, by_name), by_name, prep), %{}}
       "local" -> {local(pick.(), by_name, prep, 3, 400), %{}}
       "repair" -> {repair(pick.(), by_name, prep, 200), %{}}
+      "back" -> {backward(prep), %{}}
+      "back_e" -> {eager(backward(prep), by_name, prep), %{}}
+      "sweep" -> {sweep(prep), %{}}
+      "jitter" -> {jitter(prep, 8), %{}}
+      "frontier" -> {frontier(prep), %{}}
+      "death" -> {by_death(prep, by_name), %{}}
+      "liu" -> {liu(prep, by_name), %{}}
+      "spectral" -> {spectral(prep, by_name), %{}}
+      "beam" -> {beam(prep, 6, 3), %{}}
+      "rollout" -> {rollout(prep, 3, 150), %{}}
+      "mincut" -> {if(length(prep.names) <= 500, do: by_cuts(pick.(), prep), else: pick.()), %{}}
+      "coarse" -> {coarse(listing, instructions, by_name, prep) || pick.(), %{}}
+      "local4" -> {local(Enum.min_by([pick.(), plain.("slack")], &score(&1, prep)), by_name, prep, 3, 400), %{}}
+      "repair4" -> {repair(Enum.min_by([pick.(), plain.("slack")], &score(&1, prep)), by_name, prep, 200), %{}}
       "genetic" -> {genetic(Enum.map(~w(pick xla reverse given_rev sethi), plain), instructions, by_name, prep, 30, 25), %{}}
       _ -> dfs(instructions, by_name, comparison(rule, stats))
     end
@@ -1220,19 +1249,36 @@ defmodule Replay do
   # The cheapest sequence for the instructions in `real`, given `live` bytes
   # alive before them and the values in `kept` still needed after them, or
   # nil when none is below `bound` or the search grows too large.
-  defp solve(real, live, kept, bound, listing, prep) do
+  #
+  # `merged` maps an instruction to the chain of instructions that run just
+  # before it and that nothing else reads. The chain is not a decision of its
+  # own: its instruction carries the chain's reads and the most the chain and
+  # it hold at once.
+  defp solve(real, live, kept, bound, listing, prep, merged \\ %{}) do
     count = length(real)
 
     if count > 160 do
       nil
     else
-      {bit, ancestors, readers} = relations(real, listing, prep)
+      inner = merged |> Map.values() |> List.flatten() |> MapSet.new()
+
+      reads_of = fn name ->
+        [name | Map.get(merged, name, [])]
+        |> Enum.flat_map(&prep.uses[&1])
+        |> Enum.uniq()
+        |> Enum.reject(&MapSet.member?(inner, &1))
+      end
+
+      {bit, ancestors, readers} = relations(real, listing, prep, reads_of)
 
       nodes =
         real
         |> Enum.with_index()
         |> Enum.map(fn {name, k} ->
-          %{k: k, name: name, bit: 1 <<< k, needs: ancestors[name], bytes: prep.bytes[name], reads: [name | Enum.filter(prep.uses[name], &(prep.bytes[&1] > 0))]}
+          run = Map.get(merged, name, []) ++ [name]
+          most = [0 | run] |> Enum.chunk_every(2, 1, :discard) |> Enum.map(fn [a, b] -> Map.get(prep.bytes, a, 0) + prep.bytes[b] end) |> Enum.max()
+
+          %{k: k, name: name, bit: 1 <<< k, needs: ancestors[name], most: most, bytes: prep.bytes[name], reads: [name | Enum.filter(reads_of.(name), &(prep.bytes[&1] > 0))]}
         end)
 
       _ = bit
@@ -1260,7 +1306,8 @@ defmodule Replay do
 
   # For the instructions in `real`: a bit each, the bits each instruction
   # must wait for, and the bits that read each value.
-  defp relations(real, listing, prep) do
+  defp relations(real, listing, prep, reads_of \\ nil) do
+    reads_of = reads_of || (&prep.uses[&1])
     bit = real |> Enum.with_index() |> Map.new(fn {name, k} -> {name, 1 <<< k} end)
 
     ancestors =
@@ -1275,7 +1322,7 @@ defmodule Replay do
 
     readers =
       Enum.reduce(real, %{}, fn name, acc ->
-        Enum.reduce(prep.uses[name], acc, fn value, acc -> Map.update(acc, value, bit[name], &(&1 ||| bit[name])) end)
+        Enum.reduce(reads_of.(name), acc, fn value, acc -> Map.update(acc, value, bit[name], &(&1 ||| bit[name])) end)
       end)
 
     {bit, ancestors, readers}
@@ -1315,13 +1362,13 @@ defmodule Replay do
 
         value =
           Enum.reduce(context.nodes, bound, fn node, acc ->
-            during = live + node.bytes
+            during = live + node.most
 
             if (mask &&& node.bit) != 0 or (node.needs &&& bnot(mask)) != 0 or during >= acc do
               acc
             else
               next = mask ||| node.bit
-              min(acc, max(during, best(next, during - released(node, next, context), bound, context)))
+              min(acc, max(during, best(next, live + node.bytes - released(node, next, context), bound, context)))
             end
           end)
 
@@ -1342,7 +1389,7 @@ defmodule Replay do
   defp follow(mask, live, value, bound, context, acc) do
     node =
       Enum.find(context.nodes, fn node ->
-        during = live + node.bytes
+        during = live + node.most
 
         (mask &&& node.bit) == 0 and (node.needs &&& bnot(mask)) == 0 and during <= value and
           (fn next -> next == context.full or match?([{_, rest}] when rest <= value, :ets.lookup(context.table, next)) end).(mask ||| node.bit)
@@ -1350,6 +1397,400 @@ defmodule Replay do
 
     next = mask ||| node.bit
     follow(next, live + node.bytes - released(node, next, context), value, bound, context, [node.name | acc])
+  end
+
+  ## Candidate: the exact search on a smaller problem
+
+  # An instruction that only one other instruction reads is run just before
+  # that reader and stops being a decision. Chains of such instructions
+  # collapse into their last reader, so the exact search reaches larger
+  # programs. The answer is exact for the smaller problem only. An
+  # instruction that reads more bytes than it creates stays a decision,
+  # because running it early can free memory.
+  defp coarse(listing, instructions, by_name, prep) do
+    real? = fn name -> prep.bytes[name] > 0 and by_name[name].opcode != "tuple" end
+    readers = Enum.reduce(prep.names, %{}, fn name, acc -> Enum.reduce(prep.uses[name], acc, &Map.update(&2, &1, [name], fn list -> [name | list] end)) end)
+    grows? = fn name -> prep.bytes[name] >= prep.uses[name] |> Enum.map(&prep.bytes[&1]) |> Enum.sum() end
+
+    into =
+      for name <- prep.names, real?.(name), grows?.(name), not MapSet.member?(prep.live_out, name), [reader] <- [Map.get(readers, name, [])], real?.(reader), into: %{} do
+        {name, reader}
+      end
+
+    head = fn head, name -> if into[name], do: head.(head, into[name]), else: name end
+    merged = into |> Map.keys() |> Enum.group_by(&head.(head, &1))
+    position = keys_of(prep.names)
+    merged = Map.new(merged, fn {name, chain} -> {name, Enum.sort_by(chain, &position[&1])} end)
+    real = Enum.filter(prep.names, &(real?.(&1) and not Map.has_key?(into, &1)))
+    bound = prep.bytes |> Map.values() |> Enum.sum()
+
+    case solve(real, 0, prep.live_out, bound + 1, listing, prep, merged) do
+      nil ->
+        nil
+
+      sequence ->
+        order = resequence(sequence ++ [prep.root] ++ Enum.map(instructions, & &1.name), by_name)
+        Enum.min_by([order, eager(order, by_name, prep)], &score(&1, prep))
+    end
+  end
+
+  ## Candidates, second round: a greedy run that can be stopped and resumed
+
+  # The state of a forward run. An instruction that creates no bytes runs as
+  # soon as it can, and the root runs last.
+  defp start(prep) do
+    waiting = Map.new(prep.names, &{&1, length(prep.operands[&1])})
+    state = %{order: [], waiting: waiting, ready: [], counts: prep.counts, alive: 0, peak: 0}
+    prep.names |> Enum.filter(&(waiting[&1] == 0)) |> Enum.reduce(state, &arrive(&1, &2, prep))
+  end
+
+  defp arrive(name, state, prep) do
+    if prep.bytes[name] == 0 and name != prep.root, do: step(state, name, prep), else: %{state | ready: [name | state.ready]}
+  end
+
+  defp step(state, name, prep) do
+    alive = state.alive + prep.bytes[name]
+    peak = max(state.peak, alive)
+    alive = if prep.bytes[name] > 0 and not Map.has_key?(prep.counts, name), do: alive - prep.bytes[name], else: alive
+
+    {alive, counts} =
+      Enum.reduce(prep.uses[name], {alive, state.counts}, fn value, {alive, counts} ->
+        left = counts[value] - 1
+        {if(left == 0, do: alive - prep.bytes[value], else: alive), Map.put(counts, value, left)}
+      end)
+
+    state = %{state | order: [name | state.order], ready: List.delete(state.ready, name), counts: counts, alive: alive, peak: peak}
+
+    Enum.reduce(Map.get(prep.users, name, []), state, fn user, state ->
+      left = state.waiting[user] - 1
+      state = %{state | waiting: Map.put(state.waiting, user, left)}
+      if left == 0, do: arrive(user, state, prep), else: state
+    end)
+  end
+
+  # What can run next: everything ready, the root only when nothing else is.
+  defp choices(state, prep) do
+    case List.delete(state.ready, prep.root) do
+      [] -> state.ready
+      rest -> rest
+    end
+  end
+
+  defp freed(state, name, prep) do
+    prep.uses[name] |> Enum.filter(&(state.counts[&1] == 1)) |> Enum.map(&prep.bytes[&1])
+  end
+
+  # Bytes alive after running `name` minus bytes alive before, with the bytes
+  # it creates counted `weight` times.
+  defp change(state, name, prep, weight), do: weight * prep.bytes[name] - Enum.sum(freed(state, name, prep))
+
+  defp greedy(state, prep, key) do
+    case choices(state, prep) do
+      [] -> state
+      ready -> greedy(step(state, Enum.min_by(ready, &key.(state, &1)), prep), prep, key)
+    end
+  end
+
+  # The list scheduler's rule with the bytes an instruction creates weighted
+  # from not at all to four times. The cheapest of the five orders is kept.
+  defp sweep(prep) do
+    index = keys_of(prep.names)
+
+    [0, 0.5, 1, 2, 4]
+    |> Enum.map(fn weight -> greedy(start(prep), prep, fn state, name -> {change(state, name, prep, weight), index[name]} end).order |> Enum.reverse() end)
+    |> Enum.min_by(&score(&1, prep))
+  end
+
+  # The same rule with ties broken at random, `runs` times from fixed seeds.
+  defp jitter(prep, runs) do
+    1..runs
+    |> Enum.map(fn run ->
+      :rand.seed(:exsss, {run, 401, 402})
+      greedy(start(prep), prep, fn state, name -> {change(state, name, prep, 1), :rand.uniform()} end).order |> Enum.reverse()
+    end)
+    |> Enum.min_by(&score(&1, prep))
+  end
+
+  # Keeps the number of values alive small, then their bytes.
+  defp frontier(prep) do
+    index = keys_of(prep.names)
+
+    key = fn state, name ->
+      kept = if Map.has_key?(prep.counts, name), do: 1, else: 0
+      {kept - length(freed(state, name, prep)), change(state, name, prep, 1), index[name]}
+    end
+
+    greedy(start(prep), prep, key).order |> Enum.reverse()
+  end
+
+  # Carries the `width` best partial runs forward together. Each is extended
+  # by its `branch` best next instructions under the list scheduler's rule.
+  defp beam(prep, width, branch) do
+    index = keys_of(prep.names)
+    beam_loop([start(prep)], prep, width, branch, index)
+  end
+
+  defp beam_loop(states, prep, width, branch, index) do
+    if Enum.all?(states, &(choices(&1, prep) == [])) do
+      states |> Enum.min_by(&{&1.peak, &1.alive}) |> Map.fetch!(:order) |> Enum.reverse()
+    else
+      states
+      |> Enum.flat_map(fn state ->
+        case choices(state, prep) do
+          [] -> [state]
+          ready -> ready |> Enum.sort_by(&{change(state, &1, prep, 1), index[&1]}) |> Enum.take(branch) |> Enum.map(&step(state, &1, prep))
+        end
+      end)
+      |> Enum.sort_by(&{&1.peak, &1.alive})
+      # Two runs that have placed the same instructions have the same ready
+      # list and the same bytes alive; only the cheaper one is kept.
+      |> Enum.uniq_by(&{&1.alive, Enum.sort(&1.ready)})
+      |> Enum.take(width)
+      |> beam_loop(prep, width, branch, index)
+    end
+  end
+
+  # At a decision, finishes the run from each of the `branch` best next
+  # instructions with the list scheduler's rule and takes the one whose
+  # finished run peaks lowest. Programs with more than `budget` decisions
+  # do this at evenly spaced decisions only.
+  defp rollout(prep, branch, budget) do
+    index = keys_of(prep.names)
+    key = fn state, name -> {change(state, name, prep, 1), index[name]} end
+    every = max(div(Enum.count(prep.names, &(prep.bytes[&1] > 0)), budget), 1)
+    rollout_loop(start(prep), 0, every, branch, key, prep).order |> Enum.reverse()
+  end
+
+  defp rollout_loop(state, turn, every, branch, key, prep) do
+    case choices(state, prep) do
+      [] ->
+        state
+
+      [only] ->
+        rollout_loop(step(state, only, prep), turn + 1, every, branch, key, prep)
+
+      ready ->
+        sorted = Enum.sort_by(ready, &key.(state, &1))
+
+        next =
+          if rem(turn, every) == 0 do
+            sorted |> Enum.take(branch) |> Enum.min_by(fn name -> finished = greedy(step(state, name, prep), prep, key); {finished.peak, finished.alive} end)
+          else
+            hd(sorted)
+          end
+
+        rollout_loop(step(state, next, prep), turn + 1, every, branch, key, prep)
+    end
+  end
+
+  ## Candidate: the list scheduler's rule run from the result backwards
+
+  # Going backwards, undoing an instruction ends the life of the value it
+  # creates and starts the lives of the values it reads that nothing undone so
+  # far reads. The instruction undone next is the one that adds the fewest
+  # bytes. The instructions come out in the order they would run.
+  defp backward(prep) do
+    waiting = Map.new(prep.names, &{&1, length(Map.get(prep.users, &1, []))})
+    ready = Enum.filter(prep.names, &(waiting[&1] == 0))
+    backward_loop(ready, waiting, prep.live_out, [], prep, keys_of(prep.names))
+  end
+
+  defp backward_loop([], _waiting, _live, order, _prep, _index), do: order
+
+  defp backward_loop(ready, waiting, live, order, prep, index) do
+    name =
+      Enum.min_by(ready, fn name ->
+        opened = prep.uses[name] |> Enum.reject(&MapSet.member?(live, &1)) |> Enum.map(&prep.bytes[&1]) |> Enum.sum()
+        closed = if MapSet.member?(live, name), do: prep.bytes[name], else: 0
+        {opened - closed, -index[name]}
+      end)
+
+    live = prep.uses[name] |> Enum.reduce(live, &MapSet.put(&2, &1)) |> MapSet.delete(name)
+
+    {ready, waiting} =
+      Enum.reduce(prep.operands[name], {List.delete(ready, name), waiting}, fn operand, {ready, waiting} ->
+        left = waiting[operand] - 1
+        {if(left == 0, do: [operand | ready], else: ready), Map.put(waiting, operand, left)}
+      end)
+
+    backward_loop(ready, waiting, live, [name | order], prep, index)
+  end
+
+  ## Candidate: sorted by when each value could last be read
+
+  # An instruction's level is the length of the longest path to it. The
+  # instructions are sorted by the level of their latest reader, so a value
+  # whose readers all come early is created early, and then each is run after
+  # whatever it still needs.
+  defp by_death(prep, by_name) do
+    level = Enum.reduce(prep.names, %{}, fn name, acc -> Map.put(acc, name, prep.operands[name] |> Enum.map(&(acc[&1] + 1)) |> Enum.max(fn -> 0 end)) end)
+    index = keys_of(prep.names)
+
+    prep.names
+    |> Enum.sort_by(fn name -> {Map.get(prep.users, name, []) |> Enum.map(&level[&1]) |> Enum.max(fn -> level[name] end), level[name], index[name]} end)
+    |> resequence(by_name)
+  end
+
+  ## Candidate: the optimal rule for trees, applied to the graph
+
+  # For a tree the best order is known: cut each operand's own order into
+  # pieces that end at successively higher low points, and interleave the
+  # pieces of all operands by how far each falls from its high point to its
+  # low point, largest fall first. The graph is made a tree by giving every
+  # instruction to its first reader. A piece is {rise, change, names}: the
+  # most it adds while it runs and what it leaves behind.
+  defp liu(prep, by_name) do
+    owner = Map.new(prep.names, fn name -> {name, List.first(Map.get(prep.users, name, []))} end)
+    below = prep.names |> Enum.filter(&owner[&1]) |> Enum.group_by(&owner[&1])
+
+    order =
+      prep.names
+      |> Enum.reject(&owner[&1])
+      |> Enum.map(&liu_tree(&1, below, prep))
+      |> liu_merge()
+      |> Enum.map(&elem(&1, 2))
+      |> List.flatten()
+
+    resequence(order, by_name)
+  end
+
+  defp liu_tree(name, below, prep) do
+    operands = Map.get(below, name, [])
+    held = operands |> Enum.map(&prep.bytes[&1]) |> Enum.sum()
+    pieces = operands |> Enum.map(&liu_tree(&1, below, prep)) |> liu_merge()
+    liu_pieces(pieces ++ [{prep.bytes[name], prep.bytes[name] - held, [name]}])
+  end
+
+  defp liu_merge(lists) do
+    case Enum.reject(lists, &(&1 == [])) do
+      [] ->
+        []
+
+      lists ->
+        {[piece | rest], at} = lists |> Enum.with_index() |> Enum.max_by(fn {[{rise, change, _} | _], _} -> rise - change end)
+        [piece | liu_merge(List.replace_at(lists, at, rest))]
+    end
+  end
+
+  defp liu_pieces([]), do: []
+
+  defp liu_pieces(pieces) do
+    {rows, _} = Enum.map_reduce(pieces, 0, fn {rise, change, _}, base -> {{base + rise, base + change}, base + change} end)
+    {{top, _}, peak_at} = rows |> Enum.with_index() |> Enum.max_by(fn {{top, _}, at} -> {top, -at} end)
+    {{_, low}, low_at} = rows |> Enum.with_index() |> Enum.drop(peak_at) |> Enum.min_by(fn {{_, after_it}, at} -> {after_it, -at} end)
+    {taken, rest} = Enum.split(pieces, low_at + 1)
+    [{top, low, Enum.map(taken, &elem(&1, 2))} | liu_pieces(rest)]
+  end
+
+  ## Candidate: sorted along the graph's smoothest direction
+
+  # Gives every instruction a number such that instructions joined by many
+  # bytes get close numbers (an approximation of the second eigenvector of the
+  # graph's Laplacian, by sixty rounds of power iteration from the listing
+  # order), sorts by it and runs each after whatever it still needs.
+  defp spectral(prep, by_name) do
+    edges = for name <- prep.names, operand <- prep.operands[name], do: {name, operand, prep.bytes[operand] + 1}
+
+    near =
+      Enum.reduce(edges, %{}, fn {a, b, weight}, acc ->
+        acc |> Map.update(a, [{b, weight}], &[{b, weight} | &1]) |> Map.update(b, [{a, weight}], &[{a, weight} | &1])
+      end)
+
+    degree = Map.new(prep.names, fn name -> {name, near |> Map.get(name, []) |> Enum.map(&elem(&1, 1)) |> Enum.sum()} end)
+    shift = 2 * (degree |> Map.values() |> Enum.max(fn -> 1 end)) + 1
+    count = length(prep.names)
+
+    settle = fn vector ->
+      mean = Enum.sum(Map.values(vector)) / count
+      largest = vector |> Map.values() |> Enum.map(&abs(&1 - mean)) |> Enum.max() |> max(1.0e-30)
+      Map.new(vector, fn {name, value} -> {name, (value - mean) / largest} end)
+    end
+
+    first = settle.(Map.new(Enum.with_index(prep.names), fn {name, at} -> {name, at * 1.0} end))
+
+    vector =
+      Enum.reduce(1..60, first, fn _, vector ->
+        settle.(Map.new(prep.names, fn name ->
+          {name, (shift - degree[name]) * vector[name] + (near |> Map.get(name, []) |> Enum.map(fn {other, weight} -> weight * vector[other] end) |> Enum.sum())}
+        end))
+      end)
+
+    forward = Enum.sum(Enum.map(prep.names, &(vector[&1] * first[&1]))) >= 0
+    prep.names |> Enum.sort_by(&if(forward, do: vector[&1], else: -vector[&1])) |> resequence(by_name)
+  end
+
+  ## Candidate: split at the cheapest cut, then split the halves
+
+  # Takes a valid order and looks for the cut with the fewest bytes crossing
+  # it that leaves the first third of the order before it and the last third
+  # after it. Everything before the cut runs first. Each side is then cut the
+  # same way until it has eight instructions or fewer.
+  defp by_cuts(order, prep) do
+    readers = Enum.reduce(prep.names, %{}, fn name, acc -> Enum.reduce(prep.uses[name], acc, &Map.update(&2, &1, [name], fn list -> [name | list] end)) end)
+    cut_part(order, readers, prep)
+  end
+
+  defp cut_part(part, _readers, _prep) when length(part) <= 8, do: part
+
+  defp cut_part(part, readers, prep) do
+    third = div(length(part), 3)
+    inside = MapSet.new(part)
+    endless = 1 <<< 62
+
+    values =
+      for name <- part, prep.bytes[name] > 0, not MapSet.member?(prep.live_out, name), users = Map.get(readers, name, []), users != [], Enum.all?(users, &MapSet.member?(inside, &1)) do
+        [{name, {:value, name}, prep.bytes[name]} | Enum.map(users, &{{:value, name}, &1, endless})]
+      end
+
+    edges =
+      Enum.map(Enum.take(part, third), &{:source, &1, endless}) ++
+        Enum.map(Enum.take(part, -third), &{&1, :sink, endless}) ++
+        for(name <- part, operand <- prep.operands[name], MapSet.member?(inside, operand), do: {name, operand, endless}) ++
+        List.flatten(values)
+
+    side = min_cut(edges)
+    {first, second} = Enum.split_with(part, &MapSet.member?(side, &1))
+    cut_part(first, readers, prep) ++ cut_part(second, readers, prep)
+  end
+
+  # The nodes on the source's side of a minimum cut, by repeatedly sending
+  # flow along a shortest path that still has room.
+  defp min_cut(edges) do
+    room = Enum.reduce(edges, %{}, fn {from, to, amount}, acc -> acc |> Map.update({from, to}, amount, &(&1 + amount)) |> Map.put_new({to, from}, 0) end)
+    near = Enum.reduce(edges, %{}, fn {from, to, _}, acc -> acc |> Map.update(from, [to], &[to | &1]) |> Map.update(to, [from], &[from | &1]) end)
+    near = Map.new(near, fn {node, list} -> {node, Enum.uniq(list)} end)
+    send_flow(room, near)
+  end
+
+  defp send_flow(room, near) do
+    came_from = reach([:source], %{source: nil}, room, near)
+
+    if Map.has_key?(came_from, :sink) do
+      path = Stream.unfold(:sink, fn node -> if came_from[node], do: {{came_from[node], node}, came_from[node]}, else: nil end) |> Enum.to_list()
+      amount = path |> Enum.map(&room[&1]) |> Enum.min()
+
+      room =
+        Enum.reduce(path, room, fn {from, to}, room ->
+          room |> Map.update!({from, to}, &(&1 - amount)) |> Map.update!({to, from}, &(&1 + amount))
+        end)
+
+      send_flow(room, near)
+    else
+      came_from |> Map.keys() |> MapSet.new()
+    end
+  end
+
+  defp reach([], came_from, _room, _near), do: came_from
+
+  defp reach(front, came_from, room, near) do
+    {next, came_from} =
+      Enum.reduce(front, {[], came_from}, fn node, acc ->
+        Enum.reduce(Map.get(near, node, []), acc, fn other, {next, came_from} ->
+          if Map.has_key?(came_from, other) or room[{node, other}] <= 0, do: {next, came_from}, else: {[other | next], Map.put(came_from, other, node)}
+        end)
+      end)
+
+    if Map.has_key?(came_from, :sink), do: came_from, else: reach(next, came_from, room, near)
   end
 
   ## Reporting

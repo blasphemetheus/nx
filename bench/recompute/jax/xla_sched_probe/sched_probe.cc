@@ -15,6 +15,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -54,6 +55,11 @@ enum class Candidate {
   // The list scheduler's order, each instruction delayed until something
   // reads it, then the eager step.
   kListLazyEager,
+  // The list scheduler's rule run from the root backwards: the instruction
+  // undone next is the one that adds the fewest bytes, counting the values it
+  // reads that nothing undone so far reads and taking off the values it
+  // defines. Then the eager step.
+  kBackwardEager,
 };
 
 class CandidateScheduler : public ComputationSchedulerAlgorithm {
@@ -84,6 +90,8 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
                          },
                          &order);
       if (!status.ok()) return status;
+    } else if (candidate_ == Candidate::kBackwardEager) {
+      order = Backward(computation, alias_analysis);
     } else {
       auto status = SmallestHistoryFirst(computation, alias_analysis, &order);
       if (!status.ok()) return status;
@@ -181,6 +189,86 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
                 order);
   }
 
+  std::vector<HloInstruction*> Backward(
+      HloComputation* computation,
+      const HloAliasAnalysis& alias_analysis) const {
+    const HloDataflowAnalysis& dataflow = alias_analysis.dataflow_analysis();
+    std::vector<HloInstruction*> post_order =
+        computation->MakeInstructionPostOrder();
+    absl::flat_hash_map<const HloInstruction*, int64_t> index, waiting;
+    absl::flat_hash_map<const HloInstruction*, std::vector<const HloValue*>>
+        reads, defines;
+    std::vector<HloInstruction*> ready;
+    for (HloInstruction* hlo : post_order) {
+      index[hlo] = index.size();
+      absl::flat_hash_set<const HloInstruction*> after(hlo->users().begin(),
+                                                       hlo->users().end());
+      for (const HloInstruction* successor : hlo->control_successors()) {
+        after.insert(successor);
+      }
+      waiting[hlo] = after.size();
+      if (waiting[hlo] == 0) ready.push_back(hlo);
+      absl::flat_hash_set<const HloValue*> seen;
+      for (const HloInstruction* operand : hlo->operands()) {
+        const HloValueSet value_set = dataflow.GetFlattenedValueSet(operand);
+        for (const HloValue* value : value_set.values()) {
+          if (Ignored(value->defining_instruction())) continue;
+          if (seen.insert(value).second) reads[hlo].push_back(value);
+        }
+      }
+      if (Ignored(hlo)) continue;
+      const HloValueSet value_set = dataflow.GetFlattenedValueSet(hlo);
+      for (const HloValue* value : value_set.values()) {
+        if (value->defining_instruction() == hlo) defines[hlo].push_back(value);
+      }
+    }
+    absl::flat_hash_set<const HloValue*> live;
+    const HloValueSet root_values =
+        dataflow.GetFlattenedValueSet(computation->root_instruction());
+    for (const HloValue* value : root_values.values()) live.insert(value);
+
+    std::vector<HloInstruction*> undone;
+    undone.reserve(post_order.size());
+    while (!ready.empty()) {
+      size_t chosen = 0;
+      std::pair<int64_t, int64_t> lowest;
+      for (size_t i = 0; i < ready.size(); ++i) {
+        int64_t added = 0;
+        for (const HloValue* value : reads[ready[i]]) {
+          if (!live.contains(value)) added += (*size_function_)(*value);
+        }
+        for (const HloValue* value : defines[ready[i]]) {
+          if (live.contains(value)) added -= (*size_function_)(*value);
+        }
+        std::pair<int64_t, int64_t> key = {added, -index.at(ready[i])};
+        if (i == 0 || key < lowest) {
+          lowest = key;
+          chosen = i;
+        }
+      }
+      HloInstruction* hlo = ready[chosen];
+      ready.erase(ready.begin() + chosen);
+      undone.push_back(hlo);
+      for (const HloValue* value : reads[hlo]) live.insert(value);
+      for (const HloValue* value : defines[hlo]) live.erase(value);
+      absl::flat_hash_set<HloInstruction*> before(hlo->operands().begin(),
+                                                  hlo->operands().end());
+      for (HloInstruction* predecessor : hlo->control_predecessors()) {
+        before.insert(predecessor);
+      }
+      std::vector<HloInstruction*> sorted(before.begin(), before.end());
+      std::sort(sorted.begin(), sorted.end(),
+                [&](const HloInstruction* a, const HloInstruction* b) {
+                  return index.at(a) < index.at(b);
+                });
+      for (HloInstruction* operand : sorted) {
+        if (--waiting[operand] == 0) ready.push_back(operand);
+      }
+    }
+    std::reverse(undone.begin(), undone.end());
+    return undone;
+  }
+
   std::vector<HloInstruction*> Eager(
       HloComputation* computation, const HloAliasAnalysis& alias_analysis,
       const std::vector<HloInstruction*>& order) const {
@@ -266,14 +354,17 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
  public:
   LocalSearchScheduler(const AliasInfo* alias_info,
                        const BufferValue::SizeFunction* size_function,
-                       bool with_candidate, size_t sample)
+                       bool with_candidate, size_t sample,
+                       bool repair = false)
       : ComputationSchedulerAlgorithm(alias_info, size_function, {}),
         list_(alias_info, size_function),
         dfs_(alias_info, size_function),
         post_order_(alias_info, size_function),
         candidate_(alias_info, size_function, Candidate::kListLazyEager),
+        backward_(alias_info, size_function, Candidate::kBackwardEager),
         with_candidate_(with_candidate),
-        sample_(sample) {}
+        sample_(sample),
+        repair_(repair) {}
 
   using ModuleSchedulerAlgorithm::Run;
 
@@ -283,6 +374,7 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
     std::vector<const ComputationSchedulerAlgorithm*> starts = {&list_, &dfs_,
                                                                 &post_order_};
     if (with_candidate_) starts.push_back(&candidate_);
+    if (repair_) starts.push_back(&backward_);
     std::vector<HloInstruction*> order;
     int64_t best = -1;
     for (const ComputationSchedulerAlgorithm* start : starts) {
@@ -311,6 +403,10 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
           break;
         }
       }
+    }
+
+    if (repair_) {
+      return Repair(computation, alias_analysis, std::move(order), best);
     }
 
     std::mt19937 generator(301);
@@ -345,6 +441,129 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
     return HeapSimulator::MinimumMemoryForComputation(
         computation, HloInstructionSequence(order), alias_analysis,
         alias_info_, size_function_);
+  }
+
+  // Peak repair. Finds the step where the most bytes are alive and the
+  // sixteen largest values alive there. For each it tries running the value's
+  // last reader, with whatever that reader still needs, at the peak step, and
+  // creating the value just before its first reader. The move that lowers the
+  // heap simulator's peak most is kept, for at most twenty rounds.
+  absl::StatusOr<HloInstructionSequence> Repair(
+      HloComputation* computation, const HloAliasAnalysis& alias_analysis,
+      std::vector<HloInstruction*> order, int64_t best) const {
+    const HloDataflowAnalysis& dataflow = alias_analysis.dataflow_analysis();
+    struct Life {
+      int64_t bytes;
+      size_t defined;
+      size_t last;
+    };
+    for (int round = 0; round < 20; ++round) {
+      const size_t count = order.size();
+      absl::flat_hash_map<const HloValue*, Life> lives;
+      for (size_t i = 0; i < count; ++i) {
+        HloInstruction* hlo = order[i];
+        for (const HloInstruction* operand : hlo->operands()) {
+          const HloValueSet value_set = dataflow.GetFlattenedValueSet(operand);
+          for (const HloValue* value : value_set.values()) {
+            auto found = lives.find(value);
+            if (found != lives.end()) found->second.last = i;
+          }
+        }
+        if (Ignored(hlo)) continue;
+        const HloValueSet value_set = dataflow.GetFlattenedValueSet(hlo);
+        for (const HloValue* value : value_set.values()) {
+          if (value->defining_instruction() == hlo) {
+            lives[value] = {(*size_function_)(*value), i, i};
+          }
+        }
+      }
+      const HloValueSet root_values =
+          dataflow.GetFlattenedValueSet(computation->root_instruction());
+      for (const HloValue* value : root_values.values()) {
+        auto found = lives.find(value);
+        if (found != lives.end()) found->second.last = count;
+      }
+      std::vector<int64_t> change(count + 2, 0);
+      for (const auto& [value, life] : lives) {
+        change[life.defined] += life.bytes;
+        change[std::min(life.last, count) + 1] -= life.bytes;
+      }
+      size_t step = 0;
+      int64_t alive = 0, most = -1;
+      for (size_t i = 0; i < count; ++i) {
+        alive += change[i];
+        if (alive > most) {
+          most = alive;
+          step = i;
+        }
+      }
+      std::vector<Life> at_peak;
+      for (const auto& [value, life] : lives) {
+        if (life.defined <= step && step <= life.last) at_peak.push_back(life);
+      }
+      std::sort(at_peak.begin(), at_peak.end(),
+                [](const Life& a, const Life& b) {
+                  return std::tie(b.bytes, a.defined) <
+                         std::tie(a.bytes, b.defined);
+                });
+      if (at_peak.size() > 16) at_peak.resize(16);
+
+      std::vector<HloInstruction*> kept;
+      int64_t lowest = best;
+      auto attempt = [&](std::vector<HloInstruction*> moved) -> absl::Status {
+        if (moved.empty()) return absl::OkStatus();
+        auto peak = Score(*computation, moved, alias_analysis);
+        if (!peak.ok()) return peak.status();
+        if (*peak < lowest) {
+          lowest = *peak;
+          kept = std::move(moved);
+        }
+        return absl::OkStatus();
+      };
+      for (const Life& life : at_peak) {
+        if (life.last > step && life.last < count) {
+          auto status = attempt(MoveWithOperands(order, order[life.last], step));
+          if (!status.ok()) return status;
+        }
+        if (life.defined < step) {
+          auto status = attempt(Move(order, order[life.defined], false));
+          if (!status.ok()) return status;
+        }
+      }
+      if (kept.empty()) break;
+      order = std::move(kept);
+      best = lowest;
+    }
+    return HloInstructionSequence(order);
+  }
+
+  // Returns the order with `hlo`, and those of the instructions it depends
+  // on that sit at or after `step`, moved to `step` in their present order.
+  static std::vector<HloInstruction*> MoveWithOperands(
+      const std::vector<HloInstruction*>& order, HloInstruction* hlo,
+      size_t step) {
+    absl::flat_hash_map<const HloInstruction*, size_t> position;
+    for (size_t i = 0; i < order.size(); ++i) position[order[i]] = i;
+    absl::flat_hash_set<const HloInstruction*> block;
+    std::vector<HloInstruction*> stack = {hlo};
+    while (!stack.empty()) {
+      HloInstruction* next = stack.back();
+      stack.pop_back();
+      if (position.at(next) < step || !block.insert(next).second) continue;
+      for (HloInstruction* operand : next->operands()) stack.push_back(operand);
+      for (HloInstruction* before : next->control_predecessors()) {
+        stack.push_back(before);
+      }
+    }
+    if (block.empty()) return {};
+    std::vector<HloInstruction*> moved(order.begin(), order.begin() + step);
+    for (size_t i = step; i < order.size(); ++i) {
+      if (block.contains(order[i])) moved.push_back(order[i]);
+    }
+    for (size_t i = step; i < order.size(); ++i) {
+      if (!block.contains(order[i])) moved.push_back(order[i]);
+    }
+    return moved == order ? std::vector<HloInstruction*>() : moved;
   }
 
   // Returns the order with `hlo` moved, or nothing when it would not move.
@@ -385,8 +604,10 @@ class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
   DFSMemoryScheduler dfs_;
   PostOrderScheduler post_order_;
   CandidateScheduler candidate_;
+  CandidateScheduler backward_;
   bool with_candidate_;
   size_t sample_;
+  bool repair_;
   // LOCAL_SWEEPS overrides the number of sweeps.
   int sweeps_ = std::getenv("LOCAL_SWEEPS") ? std::atoi(std::getenv("LOCAL_SWEEPS")) : 3;
 };
@@ -420,6 +641,10 @@ int Probe(const std::string& path) {
       std::getenv("LOCAL_SAMPLE") ? std::atoi(std::getenv("LOCAL_SAMPLE")) : 400;
   LocalSearchScheduler local(&alias_info, &size_function, false, sample);
   LocalSearchScheduler local_four(&alias_info, &size_function, true, sample);
+  CandidateScheduler backward_eager(&alias_info, &size_function,
+                                    Candidate::kBackwardEager);
+  LocalSearchScheduler repair_five(&alias_info, &size_function, true, sample,
+                                   true);
   std::vector<std::pair<std::string, const ModuleSchedulerAlgorithm*>>
       algorithms = {
           {"list", &list},
@@ -430,6 +655,8 @@ int Probe(const std::string& path) {
           {"list, lazy, eager", &list_lazy_eager},
           {"local search from XLA's pick", &local},
           {"local search from the best of four", &local_four},
+          {"backward, eager", &backward_eager},
+          {"peak repair from the best of five", &repair_five},
       };
   const int64_t count = module->entry_computation()->instruction_count();
   std::cout << path << " (" << count << " instructions)" << std::endl;
@@ -440,6 +667,37 @@ int Probe(const std::string& path) {
   }
   std::unique_ptr<HloAliasAnalysis> alias_analysis =
       std::move(analysis).value();
+  // No order needs less than the most any one instruction needs while it
+  // runs: the values it reads and the values it defines. An order whose peak
+  // equals this bound cannot be improved.
+  {
+    const HloDataflowAnalysis& dataflow = alias_analysis->dataflow_analysis();
+    auto start = std::chrono::steady_clock::now();
+    int64_t bound = 0;
+    for (const HloInstruction* hlo :
+         module->entry_computation()->instructions()) {
+      if (Ignored(hlo)) continue;
+      absl::flat_hash_set<const HloValue*> held;
+      const HloValueSet own = dataflow.GetFlattenedValueSet(hlo);
+      for (const HloValue* value : own.values()) {
+        if (!Ignored(value->defining_instruction())) held.insert(value);
+      }
+      for (const HloInstruction* operand : hlo->operands()) {
+        const HloValueSet read = dataflow.GetFlattenedValueSet(operand);
+        for (const HloValue* value : read.values()) {
+          if (!Ignored(value->defining_instruction())) held.insert(value);
+        }
+      }
+      int64_t bytes = 0;
+      for (const HloValue* value : held) bytes += size_function(*value);
+      bound = std::max(bound, bytes);
+    }
+    double milliseconds = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - start)
+                              .count();
+    std::cout << "BOUND\t" << path << "\t" << bound / 1048576.0 << "\t"
+              << milliseconds << std::endl;
+  }
   // One line per file for scripts: the peaks in MiB, then the milliseconds
   // each algorithm took to choose its order, simulation excluded.
   std::ostringstream peaks, times;
