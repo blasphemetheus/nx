@@ -1,6 +1,6 @@
 Draft comment for openxla/xla#56210. Not posted.
 
-Open before posting: the tool has to be reachable. LINK below is a placeholder for wherever `sched_probe.cc` and its `BUILD` file are published.
+The tool is published on the branch `tools/sched-probe` of blasphemetheus/og_xla (commit 775b1aa5, one commit on top of upstream 8dcd1021c7). The link below is a permalink to that commit.
 
 Left out on purpose:
 
@@ -16,7 +16,7 @@ The larger schedule is the order `DFSMemoryScheduler` produces. One more candida
 
 ### How this was measured
 
-The modules dumped just before scheduling were scored outside the compiler. A standalone binary (LINK, one file built against 8dcd1021c7, no change to XLA) parses a module, runs a scheduler on it through `ComputationSchedulerAlgorithm::Run` and prints the peak that `HeapSimulator` reports. The four modules are the two compilations each of `4 1024 262144` and `8 1024 262144`, replayed from their kept autotune caches.
+The modules dumped just before scheduling were scored outside the compiler. A standalone binary ([`sched_probe`](https://github.com/blasphemetheus/og_xla/tree/775b1aa5409e0a12f6ca92645f8a76ed824e4a63/xla/tools/sched_probe), one file built against 8dcd1021c7, no change to XLA) parses a module, runs a scheduler on it through `ComputationSchedulerAlgorithm::Run` and prints the peak that `HeapSimulator` reports. The four modules are the two compilations each of `4 1024 262144` and `8 1024 262144`, replayed from their kept autotune caches.
 
 | Module | list | dfs | post-order | New candidate |
 | --- | --- | --- | --- | --- |

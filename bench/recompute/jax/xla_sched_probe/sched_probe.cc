@@ -1,8 +1,12 @@
 // Usage: sched_probe FILE...
 //
+// Build: bazel build -c opt //xla/tools/sched_probe:sched_probe
+//
 // Parses each HLO module text file and prints the peak memory XLA's heap
 // simulator reports for the order chosen by each of XLA's memory schedulers
-// and by three candidate orderings.
+// and by several candidate orderings, with the time each took to choose its
+// order. A TSV line per file repeats the peaks and times for scripts, and a
+// SIM line gives the time of one heap simulation of each order.
 
 #include <algorithm>
 #include <chrono>
