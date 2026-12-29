@@ -18,6 +18,7 @@ xla_cc_binary(
         "//xla/hlo/parser:hlo_parser",
         "//xla/hlo/transforms/simplifiers:hlo_memory_scheduler",
         "//xla/service:buffer_value",
+        "//xla/service/heap_simulator",
         "//xla/service:hlo_value",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/container:flat_hash_set",

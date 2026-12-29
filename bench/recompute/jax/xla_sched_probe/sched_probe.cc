@@ -11,6 +11,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "xla/hlo/parser/hlo_parser.h"
 #include "xla/hlo/transforms/simplifiers/hlo_memory_scheduler.h"
 #include "xla/service/buffer_value.h"
+#include "xla/service/heap_simulator/heap_simulator.h"
 #include "xla/service/hlo_value.h"
 #include "xla/shape_util.h"
 
@@ -253,6 +255,139 @@ class CandidateScheduler : public ComputationSchedulerAlgorithm {
   Candidate candidate_;
 };
 
+// Starts from the cheapest of XLA's three orders (and, when asked, of the
+// list-lazy-eager order too), then tries for each instruction in turn running
+// it right after its last operand or right before its first reader, and keeps
+// a move when the heap simulator reports a lower peak. Stops after three
+// sweeps or a sweep without a gain. Programs with more than `sample`
+// candidates try a fixed random sample of them in each sweep.
+class LocalSearchScheduler : public ComputationSchedulerAlgorithm {
+ public:
+  LocalSearchScheduler(const AliasInfo* alias_info,
+                       const BufferValue::SizeFunction* size_function,
+                       bool with_candidate, size_t sample)
+      : ComputationSchedulerAlgorithm(alias_info, size_function, {}),
+        list_(alias_info, size_function),
+        dfs_(alias_info, size_function),
+        post_order_(alias_info, size_function),
+        candidate_(alias_info, size_function, Candidate::kListLazyEager),
+        with_candidate_(with_candidate),
+        sample_(sample) {}
+
+  using ModuleSchedulerAlgorithm::Run;
+
+  absl::StatusOr<HloInstructionSequence> Run(
+      HloComputation* computation,
+      const HloAliasAnalysis& alias_analysis) const override {
+    std::vector<const ComputationSchedulerAlgorithm*> starts = {&list_, &dfs_,
+                                                                &post_order_};
+    if (with_candidate_) starts.push_back(&candidate_);
+    std::vector<HloInstruction*> order;
+    int64_t best = -1;
+    for (const ComputationSchedulerAlgorithm* start : starts) {
+      auto sequence = start->Run(computation, alias_analysis);
+      if (!sequence.ok()) return sequence.status();
+      auto peak = Score(*computation, sequence->instructions(), alias_analysis);
+      if (!peak.ok()) return peak.status();
+      if (best < 0 || *peak < best) {
+        best = *peak;
+        order = sequence->instructions();
+      }
+    }
+
+    const HloDataflowAnalysis& dataflow = alias_analysis.dataflow_analysis();
+    std::vector<HloInstruction*> movable;
+    for (HloInstruction* hlo : order) {
+      if (Ignored(hlo) || hlo->opcode() == HloOpcode::kTuple ||
+          hlo == computation->root_instruction()) {
+        continue;
+      }
+      const HloValueSet value_set = dataflow.GetFlattenedValueSet(hlo);
+      for (const HloValue* value : value_set.values()) {
+        if (value->defining_instruction() == hlo &&
+            (*size_function_)(*value) > 0) {
+          movable.push_back(hlo);
+          break;
+        }
+      }
+    }
+
+    std::mt19937 generator(301);
+    for (int sweep = 0; sweep < 3; ++sweep) {
+      std::vector<HloInstruction*> chosen = movable;
+      if (chosen.size() > sample_) {
+        std::shuffle(chosen.begin(), chosen.end(), generator);
+        chosen.resize(sample_);
+      }
+      const int64_t before = best;
+      for (HloInstruction* hlo : chosen) {
+        for (bool early : {true, false}) {
+          std::vector<HloInstruction*> moved = Move(order, hlo, early);
+          if (moved.empty()) continue;
+          auto peak = Score(*computation, moved, alias_analysis);
+          if (!peak.ok()) return peak.status();
+          if (*peak < best) {
+            best = *peak;
+            order = std::move(moved);
+          }
+        }
+      }
+      if (best >= before) break;
+    }
+    return HloInstructionSequence(order);
+  }
+
+ private:
+  absl::StatusOr<int64_t> Score(const HloComputation& computation,
+                                const std::vector<HloInstruction*>& order,
+                                const HloAliasAnalysis& alias_analysis) const {
+    return HeapSimulator::MinimumMemoryForComputation(
+        computation, HloInstructionSequence(order), alias_analysis,
+        alias_info_, size_function_);
+  }
+
+  // Returns the order with `hlo` moved, or nothing when it would not move.
+  static std::vector<HloInstruction*> Move(
+      const std::vector<HloInstruction*>& order, HloInstruction* hlo,
+      bool early) {
+    absl::flat_hash_map<const HloInstruction*, size_t> position;
+    for (size_t i = 0; i < order.size(); ++i) position[order[i]] = i;
+    const size_t from = position.at(hlo);
+    size_t to;
+    if (early) {
+      to = 0;
+      for (const HloInstruction* operand : hlo->operands()) {
+        to = std::max(to, position.at(operand) + 1);
+      }
+      for (const HloInstruction* before : hlo->control_predecessors()) {
+        to = std::max(to, position.at(before) + 1);
+      }
+    } else {
+      size_t first = order.size();
+      for (const HloInstruction* user : hlo->users()) {
+        first = std::min(first, position.at(user));
+      }
+      for (const HloInstruction* after : hlo->control_successors()) {
+        first = std::min(first, position.at(after));
+      }
+      if (first == order.size()) return {};
+      to = first - 1;
+    }
+    if (to == from) return {};
+    std::vector<HloInstruction*> moved = order;
+    moved.erase(moved.begin() + from);
+    moved.insert(moved.begin() + to, hlo);
+    return moved;
+  }
+
+  ListMemoryScheduler list_;
+  DFSMemoryScheduler dfs_;
+  PostOrderScheduler post_order_;
+  CandidateScheduler candidate_;
+  bool with_candidate_;
+  size_t sample_;
+};
+
 int Probe(const std::string& path) {
   std::ifstream file(path);
   std::stringstream text;
@@ -277,6 +412,8 @@ int Probe(const std::string& path) {
                                     Candidate::kSmallestHistoryEager);
   CandidateScheduler list_lazy_eager(&alias_info, &size_function,
                                      Candidate::kListLazyEager);
+  LocalSearchScheduler local(&alias_info, &size_function, false, 400);
+  LocalSearchScheduler local_four(&alias_info, &size_function, true, 400);
   std::vector<std::pair<std::string, const ModuleSchedulerAlgorithm*>>
       algorithms = {
           {"list", &list},
@@ -285,6 +422,8 @@ int Probe(const std::string& path) {
           {"smallest history first", &smallest},
           {"smallest history first, eager", &smallest_eager},
           {"list, lazy, eager", &list_lazy_eager},
+          {"local search from XLA's pick", &local},
+          {"local search from the best of four", &local_four},
       };
   const int64_t count = module->entry_computation()->instruction_count();
   std::cout << path << " (" << count << " instructions)" << std::endl;

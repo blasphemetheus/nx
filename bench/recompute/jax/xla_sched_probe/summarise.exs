@@ -4,13 +4,19 @@
 # cheapest of XLA's three schedulers, per family of graphs (the file name up
 # to the last underscore).
 
-candidates = [{"smallest history", 3}, {"smallest history, eager", 4}, {"list, lazy, eager", 5}]
+candidates = [
+  {"smallest history", 3},
+  {"smallest history, eager", 4},
+  {"list, lazy, eager", 5},
+  {"local from XLA's pick", 6},
+  {"local from best of four", 7}
+]
 
 rows =
   for path <- System.argv(),
       "TSV\t" <> line <- File.stream!(path),
       [file, count | values] = String.split(String.trim(line), "\t"),
-      {peaks, times} = Enum.split(values, 6),
+      {peaks, times} = Enum.split(values, div(length(values), 2)),
       Enum.all?(peaks, &(Float.parse(&1) != :error)) do
     name = Path.basename(file, ".txt")
     family = name |> String.split("_") |> Enum.drop(-1) |> Enum.join("_")
@@ -55,7 +61,7 @@ for {family, rows} <- Enum.group_by(rows, & &1.family) |> Enum.sort() do
   IO.puts("  XLA's pick came from: list #{wins[0] || 0}, dfs #{wins[1] || 0}, post-order #{wins[2] || 0}\n")
 end
 
-IO.puts("Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager)")
+IO.puts("Milliseconds to choose an order (list, dfs, post-order, smallest, smallest eager, list lazy eager, local, local from four)")
 
 for row <- Enum.sort_by(rows, & &1.count) |> Enum.take(-12) do
   IO.puts("  #{String.pad_trailing(row.name, 22)} #{String.pad_leading(Integer.to_string(row.count), 7)} instr  " <> Enum.map_join(row.times, "  ", &(&1 |> round2.() |> to_string() |> String.pad_leading(10))))

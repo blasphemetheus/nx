@@ -1,0 +1,20 @@
+jax/sched56210/relu8_262144_deferred.pre.txt (97 instructions)
+  list: 16492 MiB, 0.042221 ms
+  dfs: 16468 MiB, 0.02248 ms
+  post-order: 17440 MiB, 0.00266 ms
+  smallest history first: 11348 MiB, 0.024531 ms
+  smallest history first, eager: 11348 MiB, 0.05574 ms
+  list, lazy, eager: 11348 MiB, 0.06392 ms
+  local search from XLA's pick: 16468 MiB, 1.34496 ms
+  local search from the best of four: 10324 MiB, 3.83423 ms
+TSV	jax/sched56210/relu8_262144_deferred.pre.txt	97	16492	16468	17440	11348	11348	11348	16468	10324	0.042221	0.02248	0.00266	0.024531	0.05574	0.06392	1.34496	3.83423
+jax/sched56210/relu8_262144_fused.pre.txt (79 instructions)
+  list: 10344 MiB, 0.03414 ms
+  dfs: 17440 MiB, 0.01797 ms
+  post-order: 17440 MiB, 0.00234 ms
+  smallest history first: 10324 MiB, 0.02204 ms
+  smallest history first, eager: 10324 MiB, 0.04841 ms
+  list, lazy, eager: 10324 MiB, 0.05677 ms
+  local search from XLA's pick: 10328 MiB, 3.05383 ms
+  local search from the best of four: 10324 MiB, 1.75127 ms
+TSV	jax/sched56210/relu8_262144_fused.pre.txt	79	10344	17440	17440	10324	10324	10324	10328	10324	0.03414	0.01797	0.00234	0.02204	0.04841	0.05677	3.05383	1.75127
