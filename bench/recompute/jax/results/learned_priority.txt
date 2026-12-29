@@ -1,0 +1,16 @@
+weights (history readers, history bytes, own bytes, readers, XLA count, XLA bytes): -1.22 -1.12 0.17 -0.55 -0.15 0.11
+program | set | XLA picks | learned
+relu4_262144_deferred | searched on | 7284.0 | 6260.0
+relu8 | searched on | 144.25 | 144.25
+relu16_barrier_inputs | searched on | 768.25 | 288.5
+normed8 | searched on | 256.25 | 256.25
+relu16_token_rev | searched on | 309.25 | 80.75
+conv8 | searched on | 488.25 | 488.25
+autoencoder | searched on | 228.0 | 228.0
+relu16_barrier | held out | 277.75 | 80.75
+relu32 | held out | 528.25 | 528.25
+relu4_262144_fused | held out | 5212.0 | 5204.0
+tanh16 | held out | 272.25 | 272.25
+relu16_barrier_token_side | held out | 535.5 | 84.25
+residual8 | held out | 384.25 | 384.25
+relu16_barrier_token | held out | 404.75 | 84.25
