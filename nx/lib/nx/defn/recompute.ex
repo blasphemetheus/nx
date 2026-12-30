@@ -629,6 +629,31 @@ defmodule Nx.Defn.Recompute do
             if misses == 2, do: {:halt, acc}, else: {:cont, acc}
           end)
 
+        # The lowest estimate of that start is where no drop lowers the
+        # estimate, which covers the gradient only. One and then two drops
+        # past it are measured too, for as long as they take less.
+        [[{bottom, _estimate} | _] | _] =
+          Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
+
+        kept = &(cut(value, gradients, &1).keep |> Map.keys() |> Enum.sort())
+        so_far = (lowest ++ further) |> Enum.map(&elem(&1, 2)) |> Enum.min()
+
+        {beyond, _so_far, _kept} =
+          Enum.reduce_while(1..2, {[], so_far, kept.(bottom)}, fn past, {beyond, so_far, before} ->
+            options = Keyword.merge(bottom, memory_budget: 0, past: past)
+
+            case kept.(options) do
+              ^before ->
+                {:halt, {beyond, so_far, before}}
+
+              kept ->
+                estimate = plan(value, gradients, options).estimated_peak
+                {_options, _estimate, memory} = measured = measure.({options, estimate})
+                acc = {[measured | beyond], min(memory, so_far), kept}
+                if memory < so_far, do: {:cont, acc}, else: {:halt, acc}
+            end
+          end)
+
         # With a time to choose by, the other candidates of the estimate
         # that took the least: one without marks can be faster.
         others =
@@ -648,7 +673,7 @@ defmodule Nx.Defn.Recompute do
             []
           end
 
-        lowest ++ further ++ others
+        lowest ++ further ++ beyond ++ others
       else
         # The first start is measured as if it were alone, and each other
         # one with half as many measurements.
@@ -937,7 +962,9 @@ defmodule Nx.Defn.Recompute do
         budget ->
           fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
           drops = Keyword.get(opts, :drops, :at_peak)
-          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate, drops)
+          past = Keyword.get(opts, :past, 0)
+          peak = estimated_peak(keep, estimate)
+          within_budget(keep, peak, budget, fixed, estimate, drops, past)
       end
 
     %{
@@ -1174,13 +1201,19 @@ defmodule Nx.Defn.Recompute do
   #
   # Returns the kept results and the estimates the search went through,
   # from the last to the first.
-  defp within_budget(keep, peak, budget, fixed, estimate, drops),
-    do: within_budget(keep, peak, [peak], budget, fixed, estimate, drops)
+  #
+  # With `past`, that many more drops are made when none lowers the
+  # estimate, each the one of the kept results held at the peak that raises
+  # it least. The estimate covers the gradient only, and a drop it sees no
+  # gain in can still lower what the function holds before the gradient.
+  defp within_budget(keep, peak, budget, fixed, estimate, drops, past),
+    do: within_budget(keep, peak, [peak], budget, fixed, estimate, drops, past)
 
-  defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops) when peak <= budget,
-    do: {keep, stops}
+  defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops, _past)
+       when peak <= budget,
+       do: {keep, stops}
 
-  defp within_budget(keep, peak, stops, budget, fixed, estimate, drops) do
+  defp within_budget(keep, peak, stops, budget, fixed, estimate, drops, past) do
     droppable? = fn id ->
       not is_map_key(fixed, id) and Map.fetch!(keep, id).data.op not in @scoped
     end
@@ -1209,10 +1242,25 @@ defmodule Nx.Defn.Recompute do
           end)
       end
 
+    next =
+      if next == nil and past > 0 do
+        {_peak, _at, held} = peak(keep, estimate)
+
+        for({_low, _high, _bytes, id} <- held, is_map_key(keep, id), droppable?.(id)) do
+          new_peak = estimated_peak(Map.delete(keep, id), estimate)
+          {new_peak, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id), id}
+        end
+        |> Enum.filter(&is_integer(elem(&1, 0)))
+        |> Enum.min(fn -> nil end)
+      else
+        next
+      end
+
     case next do
       {new_peak, _work, _depth, id} ->
         keep = Map.delete(keep, id)
-        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate, drops)
+        past = if new_peak < peak, do: past, else: past - 1
+        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate, drops, past)
 
       nil ->
         {keep, stops}

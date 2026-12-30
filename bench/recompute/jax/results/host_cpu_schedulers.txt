@@ -59,3 +59,18 @@ plain: 285.2 MB, 93.0 ms
 default plan: 155.2 MB, 92.4 ms
 search: 100.7 MB, 99.5 ms, found in 225 ms for 4 candidates
 update differs from plain by at most 0.0 of the largest change
+
+== Searches on 2026-12-30, with drops measured past the lowest estimate
+The estimate covers the gradient only. On the host the peak of dense GELU is at the end of
+the forward pass: XLA's live ranges for gelu_8_1024_4096 hold every kept result there, plus
+three f32[4096,1024] buffers that are the scalar constants of GELU broadcast for the fusion
+that computes the loss (computed at step 15, read at step 33). A drop the estimate sees no
+gain in lowers that peak by one kept result. Search, MB, default then memory-optimized
+scheduler, without and with the measured drops:
+  gelu_8_1024_4096          138.4 -> 121.6    117.4 -> 104.9
+  gelu_split_8_1024_4096    134.2 -> 117.4    117.4 -> 100.7
+  relu_split_8_1024_4096    100.7 ->  83.9    100.7 -> 100.7
+  encoder_4_256_32          123.9 -> 123.9    121.8 -> 121.8
+  encoder_split_4_256_32    130.1 -> 130.1    175.1 -> 175.1
+  conv_8_32_64              100.9 -> 100.9     75.5 ->  75.5
+One more candidate is measured in most searches. The fifteen CUDA models are unchanged.
