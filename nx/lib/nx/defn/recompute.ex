@@ -944,7 +944,33 @@ defmodule Nx.Defn.Recompute do
     # when it is first read and not before the gradient starts.
     on_demand = for {id, node} <- needed, view_of_input?(node), into: %{}, do: {id, true}
 
+    # The function runs before the gradient, from the shallowest operation
+    # to the deepest, at the steps before -1. A result a compiler does not
+    # merge is in memory from its own step to that of its last reader.
+    depths = Enum.reduce(Map.values(forward), depths, &depth/2)
+    deepest = forward |> Map.keys() |> Enum.map(&Map.fetch!(depths, &1)) |> Enum.max(fn -> 0 end)
+
+    forward_users =
+      for {_id, user} <- forward, operand <- operand_nodes(user), reduce: %{} do
+        users -> Map.update(users, operand.data.id, [user], &[user | &1])
+      end
+
+    last = Enum.reduce(Map.values(forward), %{}, &last_read(&1, forward_users, depths, merges, &2))
+
+    function =
+      for {id, node} <- forward,
+          not input?(node) and node.data.op not in @scoped,
+          node.data.op not in [:metadata, :elem] and merges.(node) != :result,
+          is_map_key(forward_users, id),
+          into: %{} do
+        {id, {Map.fetch!(depths, id) - deepest - 2, Map.fetch!(last, id) - deepest - 2, bytes(node)}}
+      end
+
+    starts = Map.new(forward, fn {id, _node} -> {id, Map.fetch!(depths, id) - deepest - 2} end)
+
     estimate = %{
+      function: function,
+      starts: starts,
       order: order,
       counted: counted,
       on_demand: on_demand,
@@ -976,11 +1002,11 @@ defmodule Nx.Defn.Recompute do
       estimated_peak: estimated_peak(keep, estimate),
       held_at_peak:
         for {low, high, bytes, id} <- keep |> peak(estimate) |> elem(2) do
-          {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
+          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high, bytes}
         end,
       held:
         for {low, high, bytes, id} <- List.wrap(with(:scoped <- held(keep, estimate), do: [])) do
-          {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
+          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high, bytes}
         end,
       budget_stops: Enum.reverse(stops)
     }
@@ -996,6 +1022,30 @@ defmodule Nx.Defn.Recompute do
       depths = Enum.reduce(operands, depths, &depth/2)
       deepest = operands |> Enum.map(&Map.fetch!(depths, &1.data.id)) |> Enum.max(fn -> -1 end)
       Map.put(depths, id, deepest + 1)
+    end
+  end
+
+  # The depth of the last operation of the function that reads each result
+  # from memory: a reader a compiler merges reads it when its own readers
+  # run.
+  defp last_read(%T{data: %Expr{id: id}}, users, depths, merges, last) do
+    if is_map_key(last, id) do
+      last
+    else
+      through? = &(merges.(&1) == :result or &1.data.op in [:metadata, :elem])
+      readers = Map.get(users, id, [])
+
+      last =
+        Enum.reduce(readers, last, fn reader, last ->
+          if through?.(reader), do: last_read(reader, users, depths, merges, last), else: last
+        end)
+
+      at =
+        readers
+        |> Enum.map(&Map.fetch!(if(through?.(&1), do: last, else: depths), &1.data.id))
+        |> Enum.max(fn -> Map.fetch!(depths, id) end)
+
+      Map.put(last, id, at)
     end
   end
 
@@ -1348,9 +1398,9 @@ defmodule Nx.Defn.Recompute do
           is_map_key(keep, id) and is_map_key(on_demand, id) ->
             [{low, high, bytes(Map.fetch!(keep, id)), id}]
 
-          # Held from the function, before the first step of the gradient.
+          # Held from the step of the function that computes it.
           is_map_key(keep, id) ->
-            [{-1, high, bytes(Map.fetch!(keep, id)), id}]
+            [{Map.get(estimate.starts, id, -1), high, bytes(Map.fetch!(keep, id)), id}]
 
           count == :merged ->
             []
@@ -1367,7 +1417,13 @@ defmodule Nx.Defn.Recompute do
         end
       end)
 
-    if :scoped in held, do: :scoped, else: held ++ gradient
+    # What the function holds on its way to the kept results.
+    function =
+      for {id, {low, high, bytes}} <- estimate.function, not is_map_key(keep, id) do
+        {low, high, bytes, id}
+      end
+
+    if :scoped in held, do: :scoped, else: function ++ held ++ gradient
   end
 
   # The most `held` takes at any one step, the first step it takes that
