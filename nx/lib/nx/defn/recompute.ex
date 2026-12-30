@@ -633,6 +633,14 @@ defmodule Nx.Defn.Recompute do
         end)
       end
 
+    # Without a budget, the plan with none of the options chosen here is a
+    # candidate too. The others are listed with a budget of their own, which
+    # makes copies another way, and none of them has to take less than it.
+    measured =
+      if budget || Enum.any?(measured, &(elem(&1, 0) == opts)),
+        do: measured,
+        else: measured ++ [measure.({opts, plan(value, gradients, opts).estimated_peak})]
+
     least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
 
     # Without a time there is nothing to give memory up for, but under a

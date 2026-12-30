@@ -375,10 +375,11 @@ defmodule Nx.Defn.RecomputeTest do
       found = Recompute.search(traced_value, traced_grads, measure: measure, starts: [[]])
 
       # One candidate of each estimate, the one with the default copies and
-      # marks, up to two estimates past the one that took the least.
+      # marks, up to two estimates past the one that took the least, and
+      # then the plan without options.
       assert found.memory == 10
       assert found.options[:memory_budget] == highest
-      assert length(found.measured) == 5
+      assert length(found.measured) == 6
 
       for _ <- 1..5 do
         assert_received {:measured, options}
@@ -386,11 +387,17 @@ defmodule Nx.Defn.RecomputeTest do
         assert options[:mark_value] != false and options[:mark_gradients] != false
       end
 
+      assert_received {:measured, []}
       refute_received {:measured, _options}
 
       # It stops after two that take no less than the first.
       same = Recompute.search(traced_value, traced_grads, measure: fn _ -> 100 end, starts: [[]])
-      assert length(same.measured) == 3
+      assert length(same.measured) == 4
+
+      # The plan without options is kept when no candidate takes less.
+      default_least = fn options -> if options == [], do: 10, else: 100 end
+      default = Recompute.search(traced_value, traced_grads, measure: default_least)
+      assert {default.options, default.memory} == {[], 10}
 
       {value, grad} = Nx.Defn.value_and_grad(w, layers)
       {new_value, new_grad} = Recompute.value_and_grad(w, layers, found.options)
@@ -432,10 +439,10 @@ defmodule Nx.Defn.RecomputeTest do
       found = Recompute.search(value, grads, measure: measure, time: time, starts: [[]])
       timed = for {options, _estimate, _memory, time} <- found.measured, time, do: options
 
-      assert length(found.measured) == 8
-      assert length(timed) == 4
+      assert length(found.measured) == 9
+      assert length(timed) == 5
       assert Enum.all?(timed, &(&1[:mark_gradients] != false))
-      for _ <- 1..4, do: assert_received({:timed, _options})
+      for _ <- 1..5, do: assert_received({:timed, _options})
       refute_received {:timed, _options}
     end
 
@@ -447,7 +454,7 @@ defmodule Nx.Defn.RecomputeTest do
         found = Recompute.search(value, grads, measure: fn _ -> 50 end, memory_budget: budget)
         assert found.time == nil
 
-        for {options, _estimate, _memory, _time} <- found.measured do
+        for {options, _estimate, _memory, _time} <- found.measured, options != [] do
           assert options[:copies] == :auto
           assert options[:mark_value] != false and options[:mark_gradients] != false
         end
@@ -494,9 +501,10 @@ defmodule Nx.Defn.RecomputeTest do
       assert found.memory == 10
       assert found.options[:recompute_price] == 0
 
-      # One candidate of the first start, and the rest from the second.
+      # One candidate of the first start and the plan without options, and
+      # the rest from the second.
       prices = for {options, _, _, _} <- found.measured, do: options[:recompute_price]
-      assert Enum.count(prices, &is_nil/1) == 1
+      assert Enum.count(prices, &is_nil/1) == 2
       assert Enum.count(prices, &(&1 == 0)) >= 1
 
       # Under a budget each start is measured down to a candidate that fits.
