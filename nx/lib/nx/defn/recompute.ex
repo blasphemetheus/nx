@@ -1294,14 +1294,33 @@ defmodule Nx.Defn.Recompute do
 
     next =
       if next == nil and past > 0 do
-        {_peak, _at, held} = peak(keep, estimate)
+        {_peak, at, held} = peak(keep, estimate)
 
+        # A drop whose result is computed again at the step of the peak
+        # leaves as much held there, and gains nothing if the estimate is
+        # right about that step. The drops that lower it come first.
         for({_low, _high, _bytes, id} <- held, is_map_key(keep, id), droppable?.(id)) do
-          new_peak = estimated_peak(Map.delete(keep, id), estimate)
-          {new_peak, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id), id}
+          case held(Map.delete(keep, id), estimate) do
+            :scoped ->
+              nil
+
+            held ->
+              here =
+                for {low, high, bytes, _id} <- held, low <= at and at <= high, reduce: 0 do
+                  sum -> sum + bytes
+                end
+
+              {new_peak, _at, _held} = most_at_once(held)
+              relieves = if here < peak, do: 0, else: 1
+              {relieves, new_peak, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id), id}
+          end
         end
-        |> Enum.filter(&is_integer(elem(&1, 0)))
+        |> Enum.reject(&is_nil/1)
         |> Enum.min(fn -> nil end)
+        |> case do
+          nil -> nil
+          {_relieves, new_peak, work, depth, id} -> {new_peak, work, depth, id}
+        end
       else
         next
       end
