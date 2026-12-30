@@ -595,18 +595,31 @@ defmodule Nx.Defn.RecomputeTest do
         end
       end
 
-      # Each gradient can be given its own options, in the order they start.
+      # Each gradient can be given its own options, in the order they are
+      # found in the function.
       first = barriers.(recompute: {:each, [[memory_budget: 0]]})
       assert first > barriers.(recompute: true)
       assert first < barriers.(recompute: [memory_budget: 0])
 
-      # A search lists its candidates from the gradients traced, in that
-      # order: the first takes two variables, the last returns a tuple.
-      Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: :trace).(w1, w2)
-      traced = Recompute.traced()
-      assert [{%Nx.Tensor{}, {%Nx.Tensor{}, %Nx.Tensor{}}}, _, _, _] = traced
-      assert {{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} = List.last(traced)
-      assert Recompute.traced() == []
+      # A search lists its candidates from the gradients of the traced
+      # function, in that order: the first takes two variables, the last
+      # returns a tuple.
+      traced = Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: true).(w1, w2)
+      found = Recompute.gradients(traced)
+      assert [{%Nx.Tensor{}, {%Nx.Tensor{}, %Nx.Tensor{}}}, _, _, _] = found
+      assert {{%Nx.Tensor{}, %Nx.Tensor{}}, %Nx.Tensor{}} = List.last(found)
+
+      # It plans them on that one traced function, each plan from the
+      # gradients as they were traced.
+      count = fn expr ->
+        expr |> inspect(limit: :infinity) |> String.split("barrier") |> length()
+      end
+
+      budgeted = Recompute.apply(traced, memory_budget: 0)
+      assert count.(budgeted) == barriers.(recompute: [memory_budget: 0])
+      assert count.(Recompute.apply(budgeted, [])) == barriers.(recompute: true)
+      assert count.(Recompute.apply(budgeted, {:each, [false, false, false, false]})) == 1
+      assert length(Recompute.gradients(budgeted)) == 4
     end
 
     test "computes again in a clause of the gradient what a clause of a cond computes" do

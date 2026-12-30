@@ -20,6 +20,7 @@ defmodule Nx.Defn.Recompute do
   # is counted twice for a result that is not an input, since the goal is to
   # move less memory. Here the goal is to hold less.
 
+  import Kernel, except: [apply: 2, apply: 3]
   import Nx.Defn, only: [deftransform: 2]
 
   alias Nx.Defn.{Composite, Expr, Tree}
@@ -67,40 +68,47 @@ defmodule Nx.Defn.Recompute do
   end
 
   @doc false
-  # What `Nx.Defn.Grad.transform/3` does, with the plan. It is what every
-  # gradient of a function compiled with the `:recompute` option goes
-  # through. With `:trace` in place of options, the gradient is left as it
-  # is and kept for `traced/0`, for a search to list its candidates from.
-  def transform(to_grad, fun, transform, :trace) do
-    index = index()
-    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
-    traced = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
-    Process.put(__MODULE__, [{index, traced} | Process.get(__MODULE__, [])])
-    traced
-  end
-
-  # One list of options for each gradient of the function, in the order
-  # the gradients start, or `false` for a gradient left as it is.
-  def transform(to_grad, fun, transform, {:each, each}) do
-    case Enum.at(each, index(), []) do
-      false -> Nx.Defn.Grad.transform(to_grad, fun, transform, & &1)
-      opts -> transform(to_grad, fun, transform, opts)
-    end
-  end
-
+  # What `Nx.Defn.Grad.transform/3` does, with the plan of `opts`.
   def transform(to_grad, fun, transform, opts) do
+    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+    {value, gradients} = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
+    planned(value, gradients, opts, Nx.Defn.Compiler.early?())
+  end
+
+  @doc false
+  # What every gradient of a function compiled with the `:recompute` option
+  # goes through. The gradient is left as it is, and each of its results is
+  # wrapped in metadata that holds the value and the gradients it belongs
+  # with. `apply/3` plans the gradient from those once the function is
+  # traced, so a compiler can try several plans on one traced function.
+  def mark(to_grad, fun, transform) do
+    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
+    {value, gradients} = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
+    marked({value, gradients}, {value, gradients}, make_ref())
+  end
+
+  # Wraps the results of `current` with the gradient `ref` they belong to.
+  # Each keeps its place among them, and the gradient as it was traced.
+  defp marked(current, original, ref) do
+    {marked, _place} =
+      Composite.traverse(current, 0, fn result, place ->
+        {Expr.metadata(result, %{__MODULE__ => {:result, ref, place, original}}), place + 1}
+      end)
+
+    marked
+  end
+
+  defp planned(value, gradients, opts, early?) do
     # `:auto` marks when the compiler the function is traced for acts on
     # marks.
     mark? = fn key ->
       case Keyword.get(opts, key, :auto) do
-        :auto -> Nx.Defn.Compiler.early?()
+        :auto -> early?
         mark? -> mark?
       end
     end
 
     opts = Keyword.put(opts, :mark_gradients, mark?.(:mark_gradients))
-    seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
-    {value, gradients} = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
     gradients = recompute(value, gradients, opts)
 
     # With a transform the value may be a container, which has no one
@@ -108,30 +116,124 @@ defmodule Nx.Defn.Recompute do
     {if(mark?.(:mark_value) and is_struct(value, T), do: early(value), else: value), gradients}
   end
 
-  @doc false
-  # What the gradients being traced are planned with: the `:recompute`
-  # option of the compiler, unless `planned/2` set another.
-  def options() do
-    case Process.get({__MODULE__, :options}) do
-      {:ok, options} -> options
-      nil -> Nx.Defn.Compiler.options()[:recompute]
+  @doc """
+  Returns the gradients of a traced function compiled with the `:recompute`
+  option, as `{value, gradients}`, in the order `apply/3` takes the options
+  of `{:each, options}`: the order they are met going through the result of
+  the function, a gradient before the ones taken inside it.
+  """
+  def gradients(expr), do: expr |> found() |> Enum.map(&elem(&1, 1))
+
+  # Each gradient with the reference its results hold.
+  defp found(expr) do
+    {_seen, found} = Composite.reduce(expr, {%{}, []}, &find/2)
+    Enum.reverse(found)
+  end
+
+  defp find(%T{data: %Expr{id: id}}, {seen, _found} = acc) when is_map_key(seen, id), do: acc
+
+  defp find(%T{data: %Expr{id: id}} = node, {seen, found}) do
+    seen = Map.put(seen, id, true)
+
+    case node do
+      # The gradient as it was traced is gone through, whatever plan the
+      # result holds now.
+      %T{data: %Expr{op: :metadata, args: [_, %{__MODULE__ => {:result, ref, _, original}}]}} ->
+        if List.keymember?(found, ref, 0),
+          do: {seen, found},
+          else: Composite.reduce(original, {seen, [{ref, original} | found]}, &find/2)
+
+      _ ->
+        {_args, acc} = Tree.apply_args(node, :all, {seen, found}, &{&1, find(&1, &2)})
+        acc
     end
   end
 
-  @doc false
-  # Runs `fun`, which traces a function, with `options` in place of the
-  # `:recompute` option the function is compiled with. A compiler that
-  # searches for a plan traces the function once for each candidate.
-  def planned(options, fun) do
-    previous = Process.put({__MODULE__, :options}, {:ok, options})
+  @doc """
+  Plans the gradients of a traced function compiled with the `:recompute`
+  option.
 
-    try do
-      fun.()
-    after
-      if previous,
-        do: Process.put({__MODULE__, :options}, previous),
-        else: Process.delete({__MODULE__, :options})
+  `plan` is a list of options for every gradient, or `{:each, options}` with
+  one list for each gradient in the order of `gradients/1`, where `false`
+  leaves a gradient as it is and a gradient past the end of the list gets
+  the default plan. The function can be planned again with another plan:
+  each time the gradients are planned as they were traced.
+
+  A gradient taken inside another one was differentiated as it was traced,
+  whatever its plan.
+
+  ## Options
+
+    * `:early` - whether the compiler acts on results marked as early, which
+      is what `:mark_value` and `:mark_gradients` default to. Defaults to
+      asking the compiler the function is being traced for.
+
+    * `:again` - when `false`, the results no longer hold the gradients as
+      they were traced, and the function cannot be planned again. Defaults
+      to `true`.
+
+  """
+  def apply(expr, plan, opts \\ []) do
+    case found(expr) do
+      [] ->
+        expr
+
+      found ->
+        early? = Keyword.get_lazy(opts, :early, &Nx.Defn.Compiler.early?/0)
+        places = Map.new(Enum.with_index(found), fn {{ref, _original}, index} -> {ref, index} end)
+
+        plan_of = fn ref ->
+          case plan do
+            {:each, each} -> Enum.at(each, Map.fetch!(places, ref), [])
+            plan when is_list(plan) -> plan
+          end
+        end
+
+        how = {plan_of, early?, Keyword.get(opts, :again, true)}
+        {expr, _acc} = Composite.traverse(expr, {%{}, %{}}, &replan(&1, &2, how))
+        expr
     end
+  end
+
+  # The accumulator holds the nodes gone through, by id, and the results of
+  # each gradient planned so far, by the reference of the gradient.
+  defp replan(%T{data: %Expr{id: id}}, {done, _planned} = acc, _how) when is_map_key(done, id),
+    do: {Map.fetch!(done, id), acc}
+
+  defp replan(%T{data: %Expr{id: id}} = node, {done, planned}, {plan_of, early?, again?} = how) do
+    {node, {done, planned}} =
+      case node do
+        %T{
+          data: %Expr{op: :metadata, args: [_, %{__MODULE__ => {:result, ref, place, original}}]}
+        } ->
+          planned =
+            Map.put_new_lazy(planned, ref, fn ->
+              {value, gradients} = original
+
+              results =
+                case plan_of.(ref) do
+                  false -> original
+                  opts -> planned(value, gradients, opts, early?)
+                end
+
+              Composite.flatten_list([results])
+            end)
+
+          # The plan is made of the gradient as it was traced, and gradients
+          # taken inside it are planned in what comes out.
+          {result, acc} = replan(Enum.at(planned[ref], place), {done, planned}, how)
+
+          {if(again?,
+             do: put_in(node.data.args, [result, node.data.args |> tl() |> hd()]),
+             else: result
+           ), acc}
+
+        _ ->
+          {args, acc} = Tree.apply_args(node, :all, {done, planned}, &replan(&1, &2, how))
+          {put_in(node.data.args, args), acc}
+      end
+
+    {node, {Map.put(done, id, node), planned}}
   end
 
   # A block is one operation to the plan, which keeps its result whole. It
@@ -170,7 +272,7 @@ defmodule Nx.Defn.Recompute do
   defp open_block(other, opened), do: {other, opened}
 
   defp block_body(%T{data: %Expr{args: [struct, in_args, _expr, callback]}} = block, opened) do
-    body = apply(callback, [struct | in_args])
+    body = Kernel.apply(callback, [struct | in_args])
 
     operands =
       for %T{data: %Expr{id: id}} <-
@@ -196,28 +298,6 @@ defmodule Nx.Defn.Recompute do
 
   defp opens?(%T{data: %Expr{op: op}}),
     do: op in @unary or op in @binary or op in @reductions or op in @views or op in @inputs
-
-  @doc false
-  # The gradients a function compiled with `recompute: :trace` went
-  # through in this process, as `{value, gradients}` in the order they
-  # started, which is the order of the options of `{:each, options}`.
-  def traced() do
-    (Process.delete(__MODULE__) || []) |> Enum.sort() |> Enum.map(&elem(&1, 1))
-  end
-
-  # The position of a gradient among those of the function being traced.
-  defp index() do
-    trace = Nx.Defn.Compiler.__trace__()
-
-    index =
-      case Process.get({__MODULE__, :index}) do
-        {^trace, last} -> last + 1
-        _ -> 0
-      end
-
-    Process.put({__MODULE__, :index}, {trace, index})
-    index
-  end
 
   @doc """
   Returns the value and the gradient of `fun` as expressions with the seed

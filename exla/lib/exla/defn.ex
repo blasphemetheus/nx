@@ -275,9 +275,9 @@ defmodule EXLA.Defn do
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
     {release_early, options} = Keyword.pop(options, :release_early, [:marks])
 
-    # The gradients traced below are planned with `:recompute`, which also
-    # tells one traced expression from another. `true` is searched for
-    # once the shapes of the arguments are known.
+    # The gradients of the function are planned with `:recompute` as it is
+    # traced, so the option also tells one traced expression from another.
+    # `true` is searched for once the shapes of the arguments are known.
     {recompute, options} = Keyword.pop(options, :recompute, false)
 
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
@@ -351,7 +351,16 @@ defmodule EXLA.Defn do
         end
 
       trace = fn ->
-        expr = Nx.Defn.Recompute.planned(recompute, fn -> fun.(vars) end)
+        # A plan given as an option is in the function as it is traced.
+        # One found by the search replaces the default plan that
+        # `recompute: true` is traced with.
+        expr =
+          if search do
+            early = EXLA.__early__(given_options)
+            Nx.Defn.Recompute.apply(fun.(vars), recompute, early: early, again: false)
+          else
+            fun.(vars)
+          end
 
         case release_early do
           false -> expr

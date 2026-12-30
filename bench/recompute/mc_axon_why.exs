@@ -20,6 +20,18 @@ for source <- ["POLARIS_SOURCE", "AXON_SOURCE"] do
   {:ok, _modules, _warnings} = Kernel.ParallelCompiler.compile(files, return_diagnostics: true)
 end
 
+# Returns the traced function, and answers for blocks and marks as EXLA does.
+defmodule TracedAsEXLA do
+  @behaviour Nx.Defn.Compiler
+
+  defdelegate __partitions_options__(opts), to: Nx.Defn.Debug
+  defdelegate __to_backend__(opts), to: Nx.Defn.Debug
+  defdelegate __compile__(key, vars, fun, opts), to: Nx.Defn.Debug
+  defdelegate __jit__(key, vars, fun, args, opts), to: Nx.Defn.Debug
+  defdelegate __early__(opts), to: EXLA
+  defdelegate __runs_block__(struct), to: EXLA
+end
+
 [batch] = System.argv()
 batch = String.to_integer(batch)
 client = String.to_atom(System.get_env("BENCH_CLIENT", "host"))
@@ -68,16 +80,10 @@ for activation <- [:block, :written, :relu, :written_relu], bias <- [true, false
   found = EXLA.Defn.Recompute.search(step, [data, state], client: client)
   IO.puts("search #{mb.(found.memory)} MB with #{inspect(found.options)}")
 
-  # Traced for EXLA, which says which blocks it runs itself.
-  Nx.Defn.Recompute.traced()
+  # Traced for a compiler that says which blocks it runs itself as EXLA does.
+  traced = Nx.Defn.jit(step, compiler: TracedAsEXLA, recompute: true).(data, state)
 
-  try do
-    EXLA.to_executable(step, [data, state], client: client, recompute: :trace, cache: false)
-  rescue
-    _ -> :ok
-  end
-
-  for {value, gradients} <- Nx.Defn.Recompute.traced() do
+  for {value, gradients} <- Nx.Defn.Recompute.gradients(traced) do
     plan = Nx.Defn.Recompute.plan(value, gradients)
     IO.puts("  the gradient reads #{mb.(plan.read_bytes)} MB: #{count.(plan.read)}")
     IO.puts("  kept #{mb.(plan.keep_bytes)} MB: #{count.(plan.keep)}")

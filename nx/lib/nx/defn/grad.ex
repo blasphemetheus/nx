@@ -4,20 +4,12 @@ defmodule Nx.Defn.Grad do
   alias Nx.Defn.{Composite, Expr, Tree}
   alias Nx.Tensor, as: T
 
-  # With the `:recompute` option of the compilation, the gradient keeps only
-  # the results `Nx.Defn.Recompute` selects.
+  # With the `:recompute` option of the compilation, the gradient is marked
+  # for `Nx.Defn.Recompute` to plan once the function is traced.
   def transform(to_grad, fun, transform) do
-    case Nx.Defn.Recompute.options() do
-      off when off in [nil, false] ->
-        transform(to_grad, fun, transform, & &1)
-
-      # A compiler that searches for a plan has replaced these by what it found.
-      search when search == true or elem(search, 0) == :search ->
-        Nx.Defn.Recompute.transform(to_grad, fun, transform, [])
-
-      opts ->
-        Nx.Defn.Recompute.transform(to_grad, fun, transform, opts)
-    end
+    if Nx.Defn.Compiler.options()[:recompute] in [nil, false],
+      do: transform(to_grad, fun, transform, & &1),
+      else: Nx.Defn.Recompute.mark(to_grad, fun, transform)
   end
 
   # `seed` receives the gradient of the result with respect to itself, the

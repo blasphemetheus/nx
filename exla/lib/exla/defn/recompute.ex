@@ -29,7 +29,7 @@ defmodule EXLA.Defn.Recompute do
   same shapes and options.
 
   A function that takes several gradients is searched one gradient after
-  the other, in the order they start, each with the options found for the
+  the other, in the order of `Nx.Defn.Recompute.gradients/1`, each with the options found for the
   ones before it and the default plan for the ones after. A gradient whose
   best plan takes no less than the plain gradient is left plain, which is
   `false` in place of its options. The `:options` of the result are
@@ -63,16 +63,19 @@ defmodule EXLA.Defn.Recompute do
 
     {_, found} =
       EXLA.Defn.LockedCache.run({__MODULE__, key, args_key, search, options}, fn ->
-        Nx.Defn.Recompute.traced()
-        Nx.Defn.Recompute.planned(:trace, fn -> fun.(vars) end)
-        traced = Nx.Defn.Recompute.traced()
+        # The function is traced once, and each candidate is a plan of the
+        # gradients found in it.
+        expr = fun.(vars)
+        traced = Nx.Defn.Recompute.gradients(expr)
+        early = EXLA.__early__(options)
 
         measure = fn each ->
           candidate = [recompute: {:each, each}, module_compilation: :to_executable]
+          planned = Nx.Defn.Recompute.apply(expr, {:each, each}, early: early, again: false)
 
           executable =
             try do
-              EXLA.Defn.__compile__(key, vars, fun, candidate ++ options)
+              EXLA.Defn.__compile__(key, vars, fn _vars -> planned end, candidate ++ options)
             catch
               {:executable, executable} -> executable
             end

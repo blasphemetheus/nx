@@ -187,12 +187,6 @@ defmodule Nx.Defn.Compiler do
     Process.get({Nx.Defn.Compiler, :options}, [])
   end
 
-  @doc false
-  # A reference that is the same for as long as one function is traced.
-  def __trace__() do
-    Process.get({Nx.Defn.Compiler, :trace})
-  end
-
   @doc """
   Returns if we are inside `defn` at _compilation time_.
 
@@ -252,12 +246,26 @@ defmodule Nx.Defn.Compiler do
     previous_backend = Process.put(Nx.Shared.backend_pdict_key(), {Nx.Defn.Expr, []})
     previous = Process.put(Nx.Defn.Compiler, compiler)
     previous_options = Process.put({Nx.Defn.Compiler, :options}, opts)
-    previous_trace = Process.put({Nx.Defn.Compiler, :trace}, make_ref())
 
     try do
-      fun
-      |> apply(args)
-      |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+      expr =
+        fun
+        |> apply(args)
+        |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+
+      # The gradients of the function are planned with the `:recompute`
+      # option. A compiler that looks for a plan itself, which `true` and
+      # `{:search, options}` ask for, plans them again with what it finds.
+      case opts[:recompute] do
+        off when off in [nil, false] ->
+          expr
+
+        search when search == true or elem(search, 0) == :search ->
+          Nx.Defn.Recompute.apply(expr, [])
+
+        plan ->
+          Nx.Defn.Recompute.apply(expr, plan, again: false)
+      end
     after
       if previous_backend do
         Process.put(Nx.Shared.backend_pdict_key(), previous_backend)
@@ -268,11 +276,9 @@ defmodule Nx.Defn.Compiler do
       if previous do
         Process.put(Nx.Defn.Compiler, compiler)
         Process.put({Nx.Defn.Compiler, :options}, previous_options || [])
-        Process.put({Nx.Defn.Compiler, :trace}, previous_trace)
       else
         Process.delete(Nx.Defn.Compiler)
         Process.delete({Nx.Defn.Compiler, :options})
-        Process.delete({Nx.Defn.Compiler, :trace})
       end
     end
   end
