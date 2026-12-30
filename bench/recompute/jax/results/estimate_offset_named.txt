@@ -42,3 +42,36 @@ The encoder with a price is still 67.1 MB (64 MiB) under on every candidate: one
 
 The search finds the same plans as before on gelu_split 8 (822.1 MB), relu_split 8 (671.1),
 encoder 4x512 (297.8) and conv 8 (68.8).
+
+3. Two more terms (mc_offset_live.sh: the estimate by step next to the probe's list)
+
+encoder with a price: XLA's peak is the first step back through the feed-forward part. It holds
+the result of the layer (64), the incoming gradient (64) and an element-wise result of the
+gradient (64) at once. The estimate let the first two go before the third was made: it gave a
+merged operation a step of its own, where a compiler runs it inside the operation that takes its
+result. Now an operation that is merged reads its operands at the steps of its readers.
+
+The slices of the weights that are kept are now held from their first reader, not from the start.
+
+measured - estimate in MB, same sweep (the candidates are fewer: more of them share an estimate):
+
+                      min   median  max    error
+  gelu, no price       0.0    0.0   16.8    0.0%
+  gelu, price 0.003    4.1    4.2   21.0    0.4%
+  relu, no price      -4.2   -4.1   12.6    0.5%
+  relu, price 0.003    0.0    0.0   12.6    0.0%
+  encoder, no price   -7.4   -7.3   40.9    1.8%
+  encoder, price       4.1    4.1    4.2    1.1%
+
+The search (mc_more.sh, 15 models) finds the same memory or less than before: encoder 4x512
+297.8 -> 288.4 MB, encoder_split 4x512 335.5 -> 302.0, gated SSM 48.2 -> 44.3, mamba2 95.4 -> 93.2,
+the other eleven unchanged.
+
+4. Mamba (mc_edifice_offset_live.sh, 2 layers, length 64, batch 32, width 256), MiB
+
+  plan         estimate  measured  the estimate counts at its peak   XLA holds at its peak
+  no options     1471      1824    22 kept pads of 64                33 results of 64, 15 of them of reductions
+  price 0.003     739       563    11 pads computed again            8 results of 64: 3 of reductions, 5 element-wise
+
+XLA merges a pad into its reader and keeps the result of a reduction in memory. The lists of
+recompute.ex have both the other way round.

@@ -358,6 +358,7 @@ defmodule Nx.Defn.Recompute do
       each as `{result, first step, last step, bytes}`. A kept result has
       `-1` as its first step, and a result of the gradient nothing reads
       has `:infinity` as its last
+    * `:held` - everything the estimate counts at any step, in the same form
 
   The operations that depend on the incoming gradient are the ones computed
   from the seed `value_and_grad/3` marks. Without a marked seed, they are
@@ -398,8 +399,8 @@ defmodule Nx.Defn.Recompute do
       estimate counts the kept results and the results of operations such
       as `dot` that are computed again, each for as long as the gradient
       needs it, taking the gradient to read the function from its last
-      operation to its first. It does not count the gradient's own
-      results, so the program takes more than the budget.
+      operation to its first. Of the gradient's own results it counts
+      the `dot`s, the `conv`s and what they read.
 
   `value_and_grad/3` also takes two options that mark results as ones to
   compute early, with `early: true` metadata. A compiler that orders a
@@ -438,7 +439,8 @@ defmodule Nx.Defn.Recompute do
       keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
       again_work: again |> Enum.map(&work/1) |> Enum.sum(),
       estimated_peak: plan.estimated_peak,
-      held_at_peak: plan.held_at_peak
+      held_at_peak: plan.held_at_peak,
+      held: plan.held
     }
   end
 
@@ -856,7 +858,7 @@ defmodule Nx.Defn.Recompute do
       end
 
     steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, &2))
-    readers = reader_steps(tangent, steps)
+    readers = reader_steps(tangent, steps, tangent_users)
 
     # The search of a budget estimates the peak once per kept result per
     # drop, so what does not depend on the kept results is worked out here:
@@ -878,9 +880,14 @@ defmodule Nx.Defn.Recompute do
         end
       end)
 
+    # A kept slice of an input, such as the weights of one layer, is made
+    # when it is first read and not before the gradient starts.
+    on_demand = for {id, node} <- needed, view_of_input?(node), into: %{}, do: {id, true}
+
     estimate = %{
       order: order,
       counted: counted,
+      on_demand: on_demand,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
       gradient: gradient_held(tangent, steps, readers, tangent_users)
@@ -906,6 +913,10 @@ defmodule Nx.Defn.Recompute do
       estimated_peak: estimated_peak(keep, estimate),
       held_at_peak:
         for {low, high, bytes, id} <- keep |> peak(estimate) |> elem(2) do
+          {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
+        end,
+      held:
+        for {low, high, bytes, id} <- held(keep, estimate) do
           {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
         end,
       budget_stops: Enum.reverse(stops)
@@ -959,17 +970,48 @@ defmodule Nx.Defn.Recompute do
     end
   end
 
-  # The first and the last step that read each operand of the gradient.
-  defp reader_steps(tangent, steps) do
+  # The first and the last step that read each operand of the gradient. An
+  # operation a compiler merges into its readers reads its operands when
+  # they run, so the gradient of an activation holds the result of the layer
+  # and the incoming gradient until the operation that takes its result.
+  defp reader_steps(tangent, steps, users) do
+    runs = Enum.reduce(Map.values(tangent), %{}, &runs(&1, steps, users, &2))
+
     for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
       readers ->
-        step = Map.fetch!(steps, id)
+        {low, high} = Map.fetch!(runs, id)
 
-        Map.update(readers, operand.data.id, {step, step}, fn {first, last} ->
-          {min(first, step), max(last, step)}
+        Map.update(readers, operand.data.id, {low, high}, fn {first, last} ->
+          {min(first, low), max(last, high)}
         end)
     end
   end
+
+  # The first and the last step an operation of the gradient runs at: its
+  # own when it has a result in memory, those of its readers otherwise.
+  defp runs(%T{data: %Expr{id: id}} = node, steps, users, runs) do
+    if is_map_key(runs, id) do
+      runs
+    else
+      readers = Map.get(users, id, [])
+
+      if readers == [] or not merged_or_view?(node) or in_memory?(node, users) do
+        step = Map.fetch!(steps, id)
+        Map.put(runs, id, {step, step})
+      else
+        runs = Enum.reduce(readers, runs, &runs(&1, steps, users, &2))
+        spans = Enum.map(readers, &Map.fetch!(runs, &1.data.id))
+        low = spans |> Enum.map(&elem(&1, 0)) |> Enum.min()
+        high = spans |> Enum.map(&elem(&1, 1)) |> Enum.max()
+        Map.put(runs, id, {low, high})
+      end
+    end
+  end
+
+  # Whether an element-wise operation of the gradient has its result in
+  # memory because a `dot` or a `conv` reads it.
+  defp in_memory?(%T{data: %Expr{op: op}} = node, users),
+    do: (op in @unary or op in @binary) and read_by_unmerged?(node, users)
 
   # The `dot`s and `conv`s of the gradient, each held from its step to that
   # of its last reader. One nothing reads is a result of the gradient and
@@ -985,9 +1027,7 @@ defmodule Nx.Defn.Recompute do
   # measured.
   defp gradient_held(tangent, steps, readers, users) do
     for {id, node} <- tangent,
-        node.data.op in [:dot, :conv] or
-          ((node.data.op in @unary or node.data.op in @binary) and
-             read_by_unmerged?(node, users)) do
+        node.data.op in [:dot, :conv] or in_memory?(node, users) do
       last =
         case readers do
           %{^id => {_first, last}} -> last
@@ -1082,7 +1122,18 @@ defmodule Nx.Defn.Recompute do
   # The estimate with the first step that takes that much and what is held
   # at that step, each as `{first step, last step, bytes, id}`.
   defp peak(keep, estimate) do
+    case held(keep, estimate) do
+      :scoped -> {:infinity, nil, []}
+      held -> most_at_once(held)
+    end
+  end
+
+  # Everything the estimate counts, each as `{first step, last step, bytes,
+  # id}`, or `:scoped` when `keep` would have an operation with a scope or a
+  # side effect run again.
+  defp held(keep, estimate) do
     %{order: order, counted: counted, steps: steps, gradient: gradient} = estimate
+    on_demand = estimate.on_demand
 
     # The first and the last step that reach each result through results
     # that are not kept.
@@ -1108,14 +1159,18 @@ defmodule Nx.Defn.Recompute do
           count != :input,
           is_map_key(keep, id) or count != :merged do
         cond do
+          is_map_key(keep, id) and is_map_key(on_demand, id) ->
+            {low, high, bytes(Map.fetch!(keep, id)), id}
+
           # Held from the function, before the first step of the gradient.
-          is_map_key(keep, id) -> {-1, high, bytes(Map.fetch!(keep, id)), id}
+          is_map_key(keep, id) ->
+            {-1, high, bytes(Map.fetch!(keep, id)), id}
           count == :scoped -> :scoped
           true -> {low, high, count, id}
         end
       end
 
-    if :scoped in held, do: {:infinity, nil, []}, else: most_at_once(held ++ gradient)
+    if :scoped in held, do: :scoped, else: held ++ gradient
   end
 
   # The most `held` takes at any one step, the first step it takes that
@@ -1140,6 +1195,11 @@ defmodule Nx.Defn.Recompute do
 
   defp merged_or_view?(%T{data: %Expr{op: op}}),
     do: op in @unary or op in @binary or op in @reductions or op in @views
+
+  defp view_of_input?(%T{data: %Expr{op: op}} = node) when op in @views,
+    do: Enum.all?(operand_nodes(node), &(input?(&1) or view_of_input?(&1)))
+
+  defp view_of_input?(_node), do: false
 
   # The operations computed from the marked seed. Without one, every
   # operation of the gradient.

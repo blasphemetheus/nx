@@ -122,6 +122,68 @@ if "plans" in modes do
   end
 end
 
+# What the estimate counts at its peak and by step for one plan, with the
+# memory of that plan compiled and nothing else compiled after the model,
+# so that a dump of the run holds its program as the largest. OPTIONS names
+# a file with the options of the plan.
+if "offset" in modes do
+  options =
+    case System.get_env("OPTIONS") do
+      nil -> []
+      file -> file |> File.read!() |> Code.eval_string() |> elem(0)
+    end
+
+  mib = &Float.round(&1 / 1_048_576, 1)
+
+  for {value, grads} <- gradients do
+    plan = Nx.Defn.Recompute.plan(value, grads, options)
+    kept = MapSet.new(plan.keep, & &1.data.id)
+    again = MapSet.new(plan.again, & &1.data.id)
+
+    show = fn held ->
+      held
+      |> Enum.group_by(fn {node, low, _high, bytes} ->
+        kind =
+          cond do
+            MapSet.member?(kept, node.data.id) or low == -1 -> "kept"
+            MapSet.member?(again, node.data.id) -> "computed again"
+            true -> "of the gradient"
+          end
+
+        {kind, node.data.op, node.shape, bytes}
+      end)
+      |> Enum.sort_by(fn {{kind, _op, _shape, bytes}, nodes} -> {kind, -bytes * length(nodes)} end)
+      |> Enum.each(fn {{kind, op, shape, bytes}, nodes} ->
+        IO.puts("  #{String.pad_leading("#{length(nodes)}", 4)} x #{String.pad_trailing(kind, 16)} #{String.pad_trailing(to_string(op), 12)} #{String.pad_trailing(inspect(shape), 22)} #{String.pad_leading("#{mib.(bytes)}", 8)} MiB each")
+      end)
+    end
+
+    at = fn step -> Enum.filter(plan.held, fn {_node, low, high, _bytes} -> low <= step and step <= high end) end
+    total = fn held -> held |> Enum.map(&elem(&1, 3)) |> Enum.sum() end
+
+    IO.puts("plan #{inspect(options)}: estimate #{mib.(plan.estimated_peak)} MiB, #{length(plan.held_at_peak)} results at its peak:")
+    show.(plan.held_at_peak)
+
+    timeline =
+      plan.held
+      |> Enum.map(&elem(&1, 1))
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.map_join(" ", fn step -> "#{step}:#{round(total.(at.(step)) / 1_048_576)}" end)
+
+    IO.puts("the estimate by step (step:MiB): #{timeline}")
+
+    for step <- String.split(System.get_env("STEPS", ""), ",", trim: true) do
+      held = at.(String.to_integer(step))
+      IO.puts("at step #{step} the estimate counts #{length(held)} results, #{mib.(total.(held))} MiB:")
+      show.(held)
+    end
+  end
+
+  executable = EXLA.to_executable(step, [data, state], client: client, recompute: options)
+  IO.puts("measured #{mib.(EXLA.Executable.memory_stats(executable).temp_size_in_bytes)} MiB")
+end
+
 if "planner" in modes do
   private = [
     {"cut", {Nx.Defn.Recompute, :cut, 3}},
