@@ -71,7 +71,12 @@ defmodule EXLA.Defn.Recompute do
 
         measure = fn each ->
           candidate = [recompute: {:each, each}, module_compilation: :to_executable]
-          planned = Nx.Defn.Recompute.apply(expr, {:each, each}, early: early, again: false)
+          planned =
+            Nx.Defn.Recompute.apply(expr, {:each, each},
+              early: early,
+              again: false,
+              compiler: EXLA
+            )
 
           executable =
             try do
@@ -89,7 +94,12 @@ defmodule EXLA.Defn.Recompute do
           |> Enum.reduce({List.duplicate([], length(traced)), nil, []}, fn
             {{value, gradients}, index}, {each, _memory, searches} ->
               measure = &measure.(List.replace_at(each, index, &1))
-              found = Nx.Defn.Recompute.search(value, gradients, [measure: measure] ++ search)
+              found =
+                Nx.Defn.Recompute.search(
+                  value,
+                  gradients,
+                  [measure: measure, compiler: EXLA] ++ search
+                )
               plain = measure.(false)
 
               {options, memory} =

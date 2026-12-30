@@ -217,7 +217,9 @@ defmodule EXLA.Defn.RecomputeTest do
       {value, gradients} =
         Nx.Defn.debug_expr(fn w, x -> Recompute.trace(w, &layers(&1, x)) end).(w, x)
 
-      found = Recompute.search(value, gradients, measure: &temp_bytes(gradient.(&1), [w, x]))
+      # The plans are estimated for the compiler that measures them.
+      measure = &temp_bytes(gradient.(&1), [w, x])
+      found = Recompute.search(value, gradients, measure: measure, compiler: EXLA)
 
       assert found.memory <= temp_bytes(gradient.([]), [w, x])
       assert found.memory == temp_bytes(gradient.(found.options), [w, x])
@@ -228,7 +230,8 @@ defmodule EXLA.Defn.RecomputeTest do
 
       fits =
         Recompute.search(value, gradients,
-          measure: &temp_bytes(gradient.(&1), [w, x]),
+          measure: measure,
+          compiler: EXLA,
           memory_budget: budget
         )
 

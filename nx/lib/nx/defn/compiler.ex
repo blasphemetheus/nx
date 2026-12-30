@@ -119,10 +119,40 @@ defmodule Nx.Defn.Compiler do
   """
   @callback __runs_block__(struct) :: boolean
 
+  @doc """
+  Receives the name of an operation and returns how the compiler merges it
+  with the operations around it:
+
+    * `:result` - it is computed inside the operations that read it, and
+      its result takes no memory of its own, as an element-wise operation
+      in a compiler that merges those into one loop
+    * `:operands` - its result is in memory, and what it reads may be
+      computed inside it, as a reduction
+    * `:none` - its result and what it reads are all in memory, as a `dot`
+    * `nil` - the compiler does not say
+
+  Code that estimates the memory of a program, or chooses what to compute
+  twice, asks this in place of a list of operations of its own.
+  """
+  @callback __merges__(op :: atom) :: :result | :operands | :none | nil
+
+  @doc """
+  Returns how many times the compiler repeats an operation to merge it
+  into the operations that read it, before it holds its result in memory
+  in place of that, or `:infinity`.
+
+  An operation merged into two readers that read it at different places,
+  as two slices do, is computed twice, and so is what it reads. See
+  `c:__merges__/1`.
+  """
+  @callback __merge_limit__() :: pos_integer | :infinity
+
   @optional_callbacks [
     __shard_jit__: 6,
     __early__: 1,
-    __runs_block__: 1
+    __runs_block__: 1,
+    __merges__: 1,
+    __merge_limit__: 0
   ]
 
   # Modules allowed in defn

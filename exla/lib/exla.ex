@@ -577,6 +577,25 @@ defmodule EXLA do
     is_list(kinds) and :marks in kinds
   end
 
+  # XLA merges these into the loop of the operation that reads them, as it
+  # does element-wise operations, on the host and on a GPU.
+  @impl true
+  def __merges__(op)
+      when op in [:pad, :concatenate, :stack, :reverse, :gather, :iota, :put_slice],
+      do: :result
+
+  # The result of a reduction is a buffer: XLA computes what the reduction
+  # reads inside it, and does not repeat a reduction for each of its readers.
+  def __merges__(op) when op in [:sum, :product, :reduce_max, :reduce_min, :all, :any],
+    do: :operands
+
+  def __merges__(_op), do: nil
+
+  # XLA's limit on the copies of one operation in a merged loop on the host.
+  # On a GPU a cost model decides, and stops at about as many.
+  @impl true
+  def __merge_limit__(), do: 15
+
   @impl true
   def __runs_block__(%module{}) do
     module in [Nx.Block.Take, Nx.Block.TopK, Nx.Block.FFT2, Nx.Block.IFFT2] or

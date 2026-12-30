@@ -75,3 +75,28 @@ the other eleven unchanged.
 
 XLA merges a pad into its reader and keeps the result of a reduction in memory. The lists of
 recompute.ex have both the other way round.
+
+5. The compiler says what it merges (__merges__/1 and __merge_limit__/0, answered by EXLA)
+
+The plan without options, MB (plain): mamba 2 layers 1913.0 -> 597.8 (1026.4), 4 layers
+3444.2 -> 638.2 (1916.3), length 256 9799.0 -> 4137.8 (7596.3). Slices and reshapes may now be
+computed again without a price, as pads may with EXLA.
+
+With everything XLA merges taken as free the estimate of those plans fell to a tenth of what is
+measured: XLA stops merging an operation once it would be repeated too often (15 copies on the
+host, fusion_node_indexing_evaluation.cc; a size limit and a cost model on a GPU,
+gpu_hlo_cost_analysis.cc), and a scan that reads each stage at two offsets doubles the count per
+stage. With that count in the estimate, MiB, plan without options, CUDA:
+
+  model                        no limit   15    31    63   measured
+  mamba 2 layers, length 64        65    765   697   441     570
+  mamba 4 layers, length 64       102    802   734   478     609
+  mamba 2 layers, length 256      259   4084  2565  3556    3946
+  mamba2 2 layers                 100    111   115   108     127
+  gated SSM 2 layers               53     53    53    53      48
+
+EXLA says 15. No value fits all five and the estimate is not monotonic in it.
+
+The sweep of section 3 with both: median error 0.0% to 0.4% on the six rows.
+The search (mc_more.sh), MB, before the callback -> with it and the limit: mamba2 93.2 -> 88.4,
+encoder 4x512 288.4 -> 297.8, encoder_split 4x512 302.0 -> 318.8, the other twelve unchanged.

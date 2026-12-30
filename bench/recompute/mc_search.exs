@@ -58,13 +58,15 @@ end
 price = if p = System.get_env("PRICE"), do: [recompute_price: String.to_float(p)], else: []
 # WHOLE=1 adds `whole_recomputations: true` to the start.
 price = if System.get_env("WHOLE") == "1", do: price ++ [whole_recomputations: true], else: price
+# The plans ask EXLA what it merges, as they do when EXLA compiles them.
+price = price ++ [compiler: EXLA]
 
 # ALL=N measures the N candidates with the lowest estimates, whatever the search would pick.
 if n = System.get_env("ALL") do
   {value, gradients} = Nx.Defn.debug_expr(fn p, x -> Nx.Defn.Recompute.trace(p, &loss.(&1, x)) end).(params, x)
 
   for {options, estimate} <- value |> Nx.Defn.Recompute.candidates(gradients, price) |> Enum.take(String.to_integer(n)) do
-    short = options |> Keyword.drop([:memory_budget, :recompute_price]) |> Enum.map_join(" ", fn {k, v} -> "#{k}=#{v}" end)
+    short = options |> Keyword.drop([:memory_budget, :recompute_price, :compiler]) |> Enum.map_join(" ", fn {k, v} -> "#{k}=#{v}" end)
     IO.puts("  all: estimate #{mb.(estimate)} MB, real #{mb.(memory.(recomputed.(options)))} MB  #{short}")
   end
 

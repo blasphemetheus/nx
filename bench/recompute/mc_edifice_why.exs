@@ -88,7 +88,7 @@ IO.puts("traced in #{ms.(us)} ms, #{length(gradients)} gradients")
 if "plans" in modes do
   for {value, grads} <- gradients do
     for {label, options} <- [{"default", []}, {"price 0.003", [recompute_price: 0.003]}] do
-      plan = Nx.Defn.Recompute.plan(value, grads, options)
+      plan = Nx.Defn.Recompute.plan(value, grads, options ++ [compiler: EXLA])
       IO.puts("plan #{label}: estimated peak #{mb.(plan.estimated_peak)} MB")
       IO.puts("  reads #{mb.(plan.read_bytes)} MB: #{count.(plan.read)}")
       IO.puts("  keeps #{mb.(plan.keep_bytes)} MB: #{count.(plan.keep)}")
@@ -136,7 +136,7 @@ if "offset" in modes do
   mib = &Float.round(&1 / 1_048_576, 1)
 
   for {value, grads} <- gradients do
-    plan = Nx.Defn.Recompute.plan(value, grads, options)
+    plan = Nx.Defn.Recompute.plan(value, grads, options ++ [compiler: EXLA])
     kept = MapSet.new(plan.keep, & &1.data.id)
     again = MapSet.new(plan.again, & &1.data.id)
 

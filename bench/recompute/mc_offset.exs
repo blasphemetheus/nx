@@ -43,7 +43,7 @@ mib = &Float.round(&1 / 1_048_576, 1)
 {value, gradients} =
   Nx.Defn.debug_expr(fn p, x -> Nx.Defn.Recompute.trace(p, &loss.(&1, x)) end).(params, x)
 
-plan = Nx.Defn.Recompute.plan(value, gradients, options)
+plan = Nx.Defn.Recompute.plan(value, gradients, options ++ [compiler: EXLA])
 kept = MapSet.new(plan.keep, & &1.data.id)
 
 gradient = fn p, x -> Nx.Defn.Recompute.value_and_grad(p, &loss.(&1, x), options) end

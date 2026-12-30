@@ -72,6 +72,7 @@ defmodule Nx.Defn.Recompute do
   def transform(to_grad, fun, transform, opts) do
     seed = &Expr.metadata(&1, %{__MODULE__ => :seed})
     {value, gradients} = Nx.Defn.Grad.transform(to_grad, &open_blocks(fun.(&1)), transform, seed)
+    opts = Keyword.put_new(opts, :compiler, Nx.Defn.Compiler.current())
     planned(value, gradients, opts, Nx.Defn.Compiler.early?())
   end
 
@@ -168,6 +169,10 @@ defmodule Nx.Defn.Recompute do
       is what `:mark_value` and `:mark_gradients` default to. Defaults to
       asking the compiler the function is being traced for.
 
+    * `:compiler` - the compiler module the plans ask what it merges, see
+      the `:compiler` option of `plan/3`. Defaults to the compiler the
+      function is being traced for.
+
     * `:again` - when `false`, the results no longer hold the gradients as
       they were traced, and the function cannot be planned again. Defaults
       to `true`.
@@ -187,6 +192,13 @@ defmodule Nx.Defn.Recompute do
             {:each, each} -> Enum.at(each, Map.fetch!(places, ref), [])
             plan when is_list(plan) -> plan
           end
+        end
+
+        compiler = Keyword.get_lazy(opts, :compiler, &Nx.Defn.Compiler.current/0)
+
+        plan_of = fn ref ->
+          with plan when is_list(plan) <- plan_of.(ref),
+               do: Keyword.put_new(plan, :compiler, compiler)
         end
 
         how = {plan_of, early?, Keyword.get(opts, :again, true)}
@@ -366,8 +378,16 @@ defmodule Nx.Defn.Recompute do
 
   ## Options
 
-  Without a `:recompute_price`, only element-wise operations and reductions
-  are computed again.
+  Without a `:recompute_price`, only the operations the compiler merges with
+  the ones around them are computed again.
+
+    * `:compiler` - a compiler module. The plan asks its
+      `c:Nx.Defn.Compiler.__merges__/1` which operations it merges into
+      their readers, which may be computed again and take no memory in the
+      estimate. For an operation the compiler does not answer for, or
+      without a compiler, those are the element-wise operations and the
+      reductions. `value_and_grad/3` passes the compiler the function is
+      traced for.
 
     * `:recompute_price` - a number. Any operation without a scope or a
       side effect may then be computed again, and doing so costs this price
@@ -745,6 +765,8 @@ defmodule Nx.Defn.Recompute do
     needed = Enum.reduce(Map.values(read), %{}, &collect(&1, &2, %{}))
 
     whole? = Keyword.get(opts, :whole_recomputations, false)
+    compiler = opts[:compiler]
+    merges = &merges(compiler, &1)
 
     # The results marked with keep/1 and recompute/1, and the marks, which
     # stand for the result they wrap.
@@ -774,7 +796,7 @@ defmodule Nx.Defn.Recompute do
     edges =
       Enum.flat_map(needed, fn {id, %T{data: %Expr{op: op}} = node} ->
         input? = input?(node)
-        merged? = op in @unary or op in @binary or op in @reductions
+        merged? = merges.(op) != :none
         tag = tags[id]
 
         size =
@@ -794,7 +816,7 @@ defmodule Nx.Defn.Recompute do
             tag == :keep ->
               bytes(node)
 
-            merged? and whole? and not reads_unmerged?(node) ->
+            merged? and op not in @views and whole? and not reads_unmerged?(node) ->
               :infinity
 
             true ->
@@ -857,8 +879,17 @@ defmodule Nx.Defn.Recompute do
         users -> Map.update(users, operand.data.id, [user], &[user | &1])
       end
 
-    steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, &2))
-    readers = reader_steps(tangent, steps, tangent_users)
+    # A compiler stops merging an operation into its readers once that
+    # would repeat it too many times. Its result is then in memory, as
+    # that of a reduction is.
+    over = over_limit(Map.merge(needed, tangent), merges, merge_limit(compiler, opts))
+
+    merges = fn %T{data: %Expr{id: id, op: op}} ->
+      if is_map_key(over, id), do: :operands, else: merges.(op)
+    end
+
+    steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, merges, &2))
+    readers = reader_steps(tangent, steps, tangent_users, merges)
 
     # The search of a budget estimates the peak once per kept result per
     # drop, so what does not depend on the kept results is worked out here:
@@ -875,7 +906,7 @@ defmodule Nx.Defn.Recompute do
         cond do
           input?(node) -> {id, :input}
           node.data.op in @scoped -> {id, :scoped}
-          merged_or_view?(node) -> {id, :merged}
+          merges.(node) == :result -> {id, :merged}
           true -> {id, bytes(node)}
         end
       end)
@@ -890,7 +921,7 @@ defmodule Nx.Defn.Recompute do
       on_demand: on_demand,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
-      gradient: gradient_held(tangent, steps, readers, tangent_users)
+      gradient: gradient_held(tangent, steps, readers, tangent_users, merges)
     }
 
     {keep, stops} =
@@ -916,7 +947,7 @@ defmodule Nx.Defn.Recompute do
           {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
         end,
       held:
-        for {low, high, bytes, id} <- held(keep, estimate) do
+        for {low, high, bytes, id} <- List.wrap(with(:scoped <- held(keep, estimate), do: [])) do
           {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
         end,
       budget_stops: Enum.reverse(stops)
@@ -954,16 +985,16 @@ defmodule Nx.Defn.Recompute do
   # the derivative of an activation, runs just before the operation that
   # reads it and not at the start. An operation that is not merged, such
   # as a `dot`, keeps its step: running it early releases what it reads.
-  defp latest(%T{data: %Expr{id: id}} = node, users, steps, latest) do
+  defp latest(%T{data: %Expr{id: id}} = node, users, steps, merges, latest) do
     if is_map_key(latest, id) do
       latest
     else
-      case if(merged_or_view?(node), do: Map.get(users, id, []), else: []) do
+      case if(merges.(node) == :result, do: Map.get(users, id, []), else: []) do
         [] ->
           Map.put(latest, id, Map.fetch!(steps, id))
 
         readers ->
-          latest = Enum.reduce(readers, latest, &latest(&1, users, steps, &2))
+          latest = Enum.reduce(readers, latest, &latest(&1, users, steps, merges, &2))
           first = readers |> Enum.map(&Map.fetch!(latest, &1.data.id)) |> Enum.min()
           Map.put(latest, id, first - 1)
       end
@@ -974,8 +1005,8 @@ defmodule Nx.Defn.Recompute do
   # operation a compiler merges into its readers reads its operands when
   # they run, so the gradient of an activation holds the result of the layer
   # and the incoming gradient until the operation that takes its result.
-  defp reader_steps(tangent, steps, users) do
-    runs = Enum.reduce(Map.values(tangent), %{}, &runs(&1, steps, users, &2))
+  defp reader_steps(tangent, steps, users, merges) do
+    runs = Enum.reduce(Map.values(tangent), %{}, &runs(&1, steps, users, merges, &2))
 
     for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
       readers ->
@@ -989,17 +1020,17 @@ defmodule Nx.Defn.Recompute do
 
   # The first and the last step an operation of the gradient runs at: its
   # own when it has a result in memory, those of its readers otherwise.
-  defp runs(%T{data: %Expr{id: id}} = node, steps, users, runs) do
+  defp runs(%T{data: %Expr{id: id}} = node, steps, users, merges, runs) do
     if is_map_key(runs, id) do
       runs
     else
       readers = Map.get(users, id, [])
 
-      if readers == [] or not merged_or_view?(node) or in_memory?(node, users) do
+      if readers == [] or in_memory?(node, users, merges) do
         step = Map.fetch!(steps, id)
         Map.put(runs, id, {step, step})
       else
-        runs = Enum.reduce(readers, runs, &runs(&1, steps, users, &2))
+        runs = Enum.reduce(readers, runs, &runs(&1, steps, users, merges, &2))
         spans = Enum.map(readers, &Map.fetch!(runs, &1.data.id))
         low = spans |> Enum.map(&elem(&1, 0)) |> Enum.min()
         high = spans |> Enum.map(&elem(&1, 1)) |> Enum.max()
@@ -1008,10 +1039,73 @@ defmodule Nx.Defn.Recompute do
     end
   end
 
-  # Whether an element-wise operation of the gradient has its result in
-  # memory because a `dot` or a `conv` reads it.
-  defp in_memory?(%T{data: %Expr{op: op}} = node, users),
-    do: (op in @unary or op in @binary) and read_by_unmerged?(node, users)
+  # Whether an operation of the gradient has its result in memory: one the
+  # compiler does not merge into its readers, or one it does that an
+  # operation such as a `dot` reads, which needs its operands in memory.
+  defp in_memory?(%T{data: %Expr{op: op}} = node, users, merges) do
+    merges.(node) != :result or (op not in @views and read_by_unmerged?(node, users, merges))
+  end
+
+  # The operations a compiler merges into their readers that it would have
+  # to repeat more than `limit` times to do so, by id.
+  #
+  # A reader with the shape of what it reads, or a `transpose`, reads it at
+  # the place it is itself computed for, so however many of those read a
+  # result, it is computed once for each place. Any other reader, such as a
+  # `slice` or a `pad`, reads it at a place of its own, once for each time
+  # it is itself repeated. A scan that reads each stage at two offsets
+  # doubles the count with every stage.
+  defp over_limit(_nodes, _merges, :infinity), do: %{}
+
+  defp over_limit(nodes, merges, limit) do
+    users =
+      for {_id, user} <- nodes,
+          operand <- Enum.uniq_by(operand_nodes(user), & &1.data.id),
+          is_map_key(nodes, operand.data.id),
+          reduce: %{} do
+        users -> Map.update(users, operand.data.id, [user], &[user | &1])
+      end
+
+    repeats = Enum.reduce(Map.values(nodes), %{}, &repeats(&1, users, merges, limit, &2))
+    for {id, {_count, _places, true}} <- repeats, into: %{}, do: {id, true}
+  end
+
+  # For each operation: how many times it is repeated, the operations whose
+  # places it is computed for with the count of each, and whether it is
+  # over the limit.
+  defp repeats(%T{data: %Expr{id: id, op: op}} = node, users, merges, limit, repeats) do
+    if is_map_key(repeats, id) do
+      repeats
+    else
+      readers = Map.get(users, id, [])
+      repeats = Enum.reduce(readers, repeats, &repeats(&1, users, merges, limit, &2))
+
+      entry =
+        if readers == [] or merges.(op) != :result do
+          {1, %{id => 1}, false}
+        else
+          {places, own} =
+            Enum.reduce(readers, {%{}, 0}, fn reader, {places, own} ->
+              {count, reader_places, _over?} = Map.fetch!(repeats, reader.data.id)
+
+              if reader.data.op == :transpose or reader.shape == node.shape,
+                do: {Map.merge(places, reader_places), own},
+                else: {places, own + count}
+            end)
+
+          places = if own > 0, do: Map.put(places, id, own), else: places
+          count = places |> Map.values() |> Enum.sum()
+
+          # A broadcast is merged whatever it costs: the other choice is
+          # to hold what it repeats.
+          if count > limit and op not in [:broadcast, :metadata, :elem],
+            do: {1, %{id => 1}, true},
+            else: {count, places, false}
+        end
+
+      Map.put(repeats, id, entry)
+    end
+  end
 
   # The `dot`s and `conv`s of the gradient, each held from its step to that
   # of its last reader. One nothing reads is a result of the gradient and
@@ -1025,9 +1119,11 @@ defmodule Nx.Defn.Recompute do
   # those has to be in memory, whatever a compiler merges. Left out, the
   # estimate was one such result under what XLA reports on every model
   # measured.
-  defp gradient_held(tangent, steps, readers, users) do
+  defp gradient_held(tangent, steps, readers, users, merges) do
     for {id, node} <- tangent,
-        node.data.op in [:dot, :conv] or in_memory?(node, users) do
+        not input?(node) and node.data.op not in @scoped,
+        in_memory?(node, users, merges),
+        node.data.op in [:dot, :conv] or is_map_key(users, id) do
       last =
         case readers do
           %{^id => {_first, last}} -> last
@@ -1040,11 +1136,11 @@ defmodule Nx.Defn.Recompute do
 
   # Whether a `dot` or a `conv` of the gradient reads `node`, directly or
   # through operations that only rearrange it.
-  defp read_by_unmerged?(%T{data: %Expr{id: id}}, users) do
+  defp read_by_unmerged?(%T{data: %Expr{id: id}}, users, merges) do
     users
     |> Map.get(id, [])
     |> Enum.any?(fn %T{data: %Expr{op: op}} = user ->
-      op in [:dot, :conv] or (op in @views and read_by_unmerged?(user, users))
+      merges.(user) == :none or (op in @views and read_by_unmerged?(user, users, merges))
     end)
   end
 
@@ -1193,8 +1289,33 @@ defmodule Nx.Defn.Recompute do
     {most, at, Enum.filter(held, fn {low, high, _bytes, _id} -> low <= at and at <= high end)}
   end
 
-  defp merged_or_view?(%T{data: %Expr{op: op}}),
-    do: op in @unary or op in @binary or op in @reductions or op in @views
+  # How `compiler` merges an operation, as `c:Nx.Defn.Compiler.__merges__/1`
+  # returns it. One that does not say is taken to merge the element-wise
+  # operations, the reductions and the operations that only rearrange.
+  defp merges(compiler, op) do
+    said =
+      if compiler != nil and Code.ensure_loaded?(compiler) and
+           function_exported?(compiler, :__merges__, 1),
+         do: compiler.__merges__(op)
+
+    cond do
+      said != nil -> said
+      op in @unary or op in @binary or op in @reductions or op in @views -> :result
+      true -> :none
+    end
+  end
+
+  # How many times `compiler` repeats an operation to merge it into its
+  # readers before it holds its result in place of that. One that does not
+  # say is taken to have no limit.
+  defp merge_limit(compiler, opts) do
+    Keyword.get_lazy(opts, :merge_limit, fn ->
+      if compiler != nil and Code.ensure_loaded?(compiler) and
+           function_exported?(compiler, :__merge_limit__, 0),
+         do: compiler.__merge_limit__(),
+         else: :infinity
+    end)
+  end
 
   defp view_of_input?(%T{data: %Expr{op: op}} = node) when op in @views,
     do: Enum.all?(operand_nodes(node), &(input?(&1) or view_of_input?(&1)))

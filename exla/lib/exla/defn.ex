@@ -357,7 +357,11 @@ defmodule EXLA.Defn do
         expr =
           if search do
             early = EXLA.__early__(given_options)
-            Nx.Defn.Recompute.apply(fun.(vars), recompute, early: early, again: false)
+            Nx.Defn.Recompute.apply(fun.(vars), recompute,
+              early: early,
+              again: false,
+              compiler: EXLA
+            )
           else
             fun.(vars)
           end
