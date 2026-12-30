@@ -1,0 +1,41 @@
+# mc_edifice.exs, CUDA, autotuner off (mc_edifice_run.sh). Edifice at 1febab1; its fused CUDA kernels are not in this EXLA, so the models take their Nx paths.
+== edifice gated_ssm batch=32 length=64 hidden=256 layers=2 client=cuda
+plain: 71.5 MB, 1.9 ms a step, compiled in 857 ms, loss 0.9957525730133057 -> 0.9957423210144043
+default plan: 50.6 MB, 1.9 ms a step, loss 0.9957525730133057 -> 0.9957423210144043, differs from plain by at most 0.0
+search took 10286 ms for 6 candidates over 1 gradients
+search: 48.2 MB, 2.2 ms a step, loss 0.9957525730133057 -> 0.9957423210144043, differs from plain by at most 0.0
+== edifice gru batch=32 length=64 hidden=256 layers=2 client=cuda
+plain: 88.8 MB, 3.6 ms a step, compiled in 5184 ms, loss 0.9224449992179871 -> 0.9206870794296265
+default plan: 77.9 MB, 4.1 ms a step, loss 0.9224450588226318 -> 0.9206873774528503, differs from plain by at most 6.465695605396011e-7
+search took 754960 ms for 5 candidates over 1 gradients
+search: 77.9 MB, 4.9 ms a step, loss 0.9224450588226318 -> 0.9206873774528503, differs from plain by at most 6.465695605396011e-7
+== edifice lstm batch=32 length=64 hidden=256 layers=2 client=cuda
+plain: 96.7 MB, 4.9 ms a step, compiled in 11702 ms, loss 0.9688754081726074 -> 0.9654622673988342
+default plan: 96.7 MB, 3.5 ms a step, loss 0.9688758254051208 -> 0.9654622077941895, differs from plain by at most 6.769800682297439e-7
+search took 664465 ms for 5 candidates over 1 gradients
+search: 96.7 MB, 3.8 ms a step, loss 0.9688754081726074 -> 0.9654622673988342, differs from plain by at most 0.0
+== edifice mamba2 batch=32 length=64 hidden=256 layers=2 client=cuda
+plain: 154.3 MB, 2.3 ms a step, compiled in 1287 ms, loss 0.9999858140945435 -> 0.9999117851257324
+default plan: 153.9 MB, 2.4 ms a step, loss 0.9999858140945435 -> 0.9999117851257324, differs from plain by at most 0.0
+search took 23142 ms for 6 candidates over 1 gradients
+search: 95.4 MB, 2.9 ms a step, loss 0.9999858140945435 -> 0.9999117851257324, differs from plain by at most 0.0
+== edifice mamba batch=32 length=16 hidden=256 layers=4 client=cuda
+plain: 77.5 MB, 1.6 ms a step, compiled in 1206 ms, loss 0.993310809135437 -> 0.9933018684387207
+default plan: 260.7 MB, 2.0 ms a step, loss 0.993310809135437 -> 0.9933018684387207, differs from plain by at most 0.0
+search took 39495 ms for 6 candidates over 1 gradients
+search: 70.8 MB, 2.5 ms a step, loss 0.993310809135437 -> 0.9933018684387207, differs from plain by at most 0.0
+== edifice mamba batch=32 length=256 hidden=256 layers=2 client=cuda
+plain: 7596.3 MB, 28.4 ms a step, compiled in 882 ms, loss 1.0124320983886719 -> 1.0124280452728271
+default plan: 9799.0 MB, 42.8 ms a step, loss 1.0124320983886719 -> 1.0124280452728271, differs from plain by at most 0.0
+search took 9999 ms for 6 candidates over 1 gradients
+search: 5152.2 MB, 65.2 ms a step, loss 1.0124320983886719 -> 1.0124280452728271, differs from plain by at most 0.0
+== edifice mamba batch=32 length=64 hidden=256 layers=2 client=cuda
+plain: 1026.4 MB, 5.2 ms a step, compiled in 870 ms, loss 0.993863046169281 -> 0.9938585162162781
+default plan: 1913.0 MB, 7.6 ms a step, loss 0.993863046169281 -> 0.9938585162162781, differs from plain by at most 0.0
+search took 8883 ms for 6 candidates over 1 gradients
+search: 973.5 MB, 11.1 ms a step, loss 0.993863046169281 -> 0.9938585162162781, differs from plain by at most 0.0
+== edifice mamba batch=32 length=64 hidden=256 layers=4 client=cuda
+plain: 1916.3 MB, 10.0 ms a step, compiled in 1097 ms, loss 0.9938626289367676 -> 0.9938536882400513
+default plan: 3444.2 MB, 14.9 ms a step, loss 0.9938626289367676 -> 0.9938536882400513, differs from plain by at most 0.0
+search took 18148 ms for 7 candidates over 1 gradients
+search: 977.8 MB, 21.9 ms a step, loss 0.9938626289367676 -> 0.9938536882400513, differs from plain by at most 0.0

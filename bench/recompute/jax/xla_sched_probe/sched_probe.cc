@@ -987,6 +987,116 @@ int Probe(const std::string& path) {
       peaks << "\tinvalid";
     }
     times << "\t" << milliseconds;
+    // PEAK_OF=NAME lists the values alive when the order of that algorithm
+    // holds the most: where each is defined, the last instruction that reads
+    // it and how far away that is. Buffers shared between values are counted
+    // once per value, so the total can exceed the simulator's.
+    if (std::getenv("PEAK_OF") && name == std::getenv("PEAK_OF")) {
+      const HloDataflowAnalysis& dataflow = alias_analysis->dataflow_analysis();
+      const HloComputation* entry = module->entry_computation();
+      const auto& order = schedule->sequence(entry).instructions();
+      absl::flat_hash_map<const HloValue*, int64_t> born, last;
+      absl::flat_hash_map<const HloValue*, const HloInstruction*> reader;
+      for (int64_t at = 0; at < static_cast<int64_t>(order.size()); ++at) {
+        const HloInstruction* hlo = order[at];
+        const HloValueSet defined = dataflow.GetFlattenedValueSet(hlo);
+        for (const HloValue* value : defined.values()) {
+          if (value->defining_instruction() == hlo && !Ignored(hlo)) {
+            born[value] = at;
+            last[value] = hlo == entry->root_instruction()
+                              ? static_cast<int64_t>(order.size())
+                              : at;
+          }
+        }
+        for (const HloInstruction* operand : hlo->operands()) {
+          const HloValueSet read = dataflow.GetFlattenedValueSet(operand);
+          for (const HloValue* value : read.values()) {
+            auto found = last.find(value);
+            if (found == last.end()) continue;
+            if (hlo == entry->root_instruction()) {
+              found->second = order.size();
+            } else if (found->second < at) {
+              found->second = at;
+            }
+            reader[value] = hlo;
+          }
+        }
+      }
+      // The key XLA's depth-first scheduler sorts the root's operands by: the
+      // users beyond the first of everything that leads to an operand, each
+      // path counted, capped at the number of instructions.
+      {
+        // The second key is the bytes of everything that leads to it, capped
+        // at the bytes of the instructions visited so far.
+        absl::flat_hash_map<const HloInstruction*, int64_t> users, sizes;
+        const int64_t cap = entry->instruction_count();
+        int64_t so_far = 0;
+        for (const HloInstruction* hlo : entry->MakeInstructionPostOrder()) {
+          int64_t& count = users[hlo];
+          int64_t& bytes = sizes[hlo];
+          if (Ignored(hlo)) continue;
+          count = hlo->users().empty() ? 0 : hlo->users().size() - 1;
+          const HloValueSet defined = dataflow.GetFlattenedValueSet(hlo);
+          for (const HloValue* value : defined.values()) {
+            if (value->instruction() == hlo) bytes += size_function(*value);
+          }
+          so_far += bytes;
+          absl::flat_hash_set<const HloInstruction*> unique(
+              hlo->operands().begin(), hlo->operands().end());
+          for (const HloInstruction* operand : unique) {
+            count += users.at(operand);
+            bytes += sizes.at(operand);
+          }
+          count = std::min(count, cap);
+          bytes = std::min(bytes, so_far);
+        }
+        for (const HloInstruction* operand :
+             entry->root_instruction()->operands()) {
+          std::cout << "KEY\t" << operand->name() << "\t" << users.at(operand)
+                    << "\t" << cap << "\t" << sizes.at(operand) / 1048576.0
+                    << std::endl;
+        }
+      }
+      // The whole order, with the operands of each instruction, for scripts.
+      for (int64_t at = 0; at < static_cast<int64_t>(order.size()); ++at) {
+        std::cout << "ORDER\t" << at << "\t" << order[at]->name();
+        for (const HloInstruction* operand : order[at]->operands()) {
+          std::cout << "\t" << operand->name();
+        }
+        std::cout << std::endl;
+      }
+      std::vector<int64_t> change(order.size() + 2, 0);
+      for (const auto& [value, at] : born) {
+        change[at] += size_function(*value);
+        change[last[value] + 1] -= size_function(*value);
+      }
+      int64_t live = 0, most = 0, where = 0;
+      for (int64_t at = 0; at < static_cast<int64_t>(order.size()); ++at) {
+        live += change[at];
+        if (live > most) {
+          most = live;
+          where = at;
+        }
+      }
+      std::cout << "PEAK\t" << name << "\t" << most / 1048576.0 << " MiB at "
+                << where << " of " << order.size() << "\t"
+                << order[where]->name() << std::endl;
+      std::vector<std::tuple<int64_t, int64_t, const HloValue*>> alive;
+      for (const auto& [value, at] : born) {
+        if (at <= where && last[value] >= where &&
+            size_function(*value) >= 1048576) {
+          alive.emplace_back(at, last[value], value);
+        }
+      }
+      std::sort(alive.begin(), alive.end());
+      for (const auto& [at, until, value] : alive) {
+        const HloInstruction* by = reader.contains(value) ? reader[value] : nullptr;
+        std::cout << "LIVE\t" << size_function(*value) / 1048576.0 << "\t" << at
+                  << "\t" << until << "\t"
+                  << value->defining_instruction()->name() << "\t"
+                  << (by ? by->name() : std::string("-")) << std::endl;
+      }
+    }
     // What XLA pays to compare a candidate: one heap simulation of its order.
     start = std::chrono::steady_clock::now();
     auto simulated = HeapSimulator::MinimumMemoryForModule(
