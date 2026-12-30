@@ -369,13 +369,17 @@ defmodule Nx.Defn.RecomputeTest do
     test "search/3 keeps the candidate measured to take the least", context do
       %{w: w, layers: layers, value: traced_value, grads: traced_grads} = context
 
-      # Favors the third estimate from the lowest.
-      highest =
+      estimates =
         traced_value
         |> Recompute.candidates(traced_grads)
         |> Enum.map(&elem(&1, 1))
         |> Enum.uniq()
-        |> Enum.at(2)
+
+      # Favors the third estimate from the lowest.
+      highest = Enum.at(estimates, 2)
+
+      # One candidate of each estimate up to two past the third.
+      with_budget = min(length(estimates), 5)
 
       measure = fn options ->
         send(self(), {:measured, options})
@@ -389,9 +393,9 @@ defmodule Nx.Defn.RecomputeTest do
       # then the plan without options.
       assert found.memory == 10
       assert found.options[:memory_budget] == highest
-      assert length(found.measured) == 6
+      assert length(found.measured) == with_budget + 1
 
-      for _ <- 1..5 do
+      for _ <- 1..with_budget do
         assert_received {:measured, options}
         assert options[:copies] == :auto
         assert options[:mark_value] != false and options[:mark_gradients] != false

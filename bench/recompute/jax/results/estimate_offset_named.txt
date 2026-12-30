@@ -1,0 +1,44 @@
+What the estimate leaves out, named. CUDA, autotuner off, 2026-12-30.
+Scripts: mc_offset.exs (what the estimate counts at its peak), the scheduler probe with
+PEAK_OF=dfs on the dumps of results/dumps/planned (the values alive at XLA's peak),
+mc_offset_sweep.sh (estimate against measured, 40 lowest estimates of two starts).
+
+1. Buffer by buffer (MiB)
+
+gelu 8x1024, batch 32768, searched plan: estimate 544, measured 664
+  estimate: 3 kept dots (128 each), 7 kept slices of the weights (4 each), 1 dot of the gradient
+            (128), 1 gradient of the weights (4)
+  XLA:      3 dots computed again (128 each), the dot of the gradient (128), a multiply of the
+            gradient that goes through a barrier (128), 5 gradients of the weights and a slice (24)
+gelu, plan without options: estimate 1056, measured 1156
+  estimate: 7 kept dots, 7 kept slices (28), 1 dot of the gradient, 1 gradient of the weights
+  XLA:      7 kept dots, the incoming gradient after the activation (128), the element-wise
+            operand of the dot that gives the gradient of the weights (128), small ones
+relu, searched plan: measured 660
+  XLA:      3 dots computed again, the incoming gradient that the next dot reads (128), that
+            dot's result (128), small ones
+encoder 4x512, searched plan: estimate 228, measured 284
+  XLA has one more result of 64 than the estimate: an element-wise result of the gradient.
+
+In each the estimate is short by one element-wise result of the gradient of the size of a
+layer's output, which a dot reads. The estimate counted only the dots and convs of the gradient.
+It is over by the slices of the weights it takes as kept from the start (XLA makes each when it
+is read).
+
+2. With element-wise results of the gradient that a dot or conv reads counted
+
+measured - estimate in MB over the candidates with the default copies and marks:
+
+                      before: min median max   error     after: min median max   error
+  gelu, no price      109.0  109.0  151.0     11.5%     -25.2  -25.2   16.8      2.3%
+  gelu, price 0.003   138.4  138.4  155.2     14.6%       4.1    4.2   21.0      0.4%
+  relu, no price      104.8  104.9  146.8     11.1%     -29.4  -29.4   12.6      2.7%
+  relu, price 0.003   134.2  134.2  151.0     14.2%       0.0    0.0   16.8      0.0%
+  encoder, no price     8.4   59.7   99.6     17.3%       8.4   17.9   67.1      5.6%
+  encoder, price       67.0   67.1  104.8     18.8%      67.0   67.1   67.1     18.8%
+
+The encoder with a price is still 67.1 MB (64 MiB) under on every candidate: one result of
+{64, 128, 2048}, not named yet. The -25 and -29 MB are the slices of the weights.
+
+The search finds the same plans as before on gelu_split 8 (822.1 MB), relu_split 8 (671.1),
+encoder 4x512 (297.8) and conv 8 (68.8).

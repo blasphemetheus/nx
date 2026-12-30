@@ -354,6 +354,10 @@ defmodule Nx.Defn.Recompute do
     * `:read_bytes` and `:keep_bytes` - their sizes
     * `:estimated_peak` - an estimate, in bytes, of the most memory the
       results of the function take while the gradient runs
+    * `:held_at_peak` - what the estimate counts at the step it is highest,
+      each as `{result, first step, last step, bytes}`. A kept result has
+      `-1` as its first step, and a result of the gradient nothing reads
+      has `:infinity` as its last
 
   The operations that depend on the incoming gradient are the ones computed
   from the seed `value_and_grad/3` marks. Without a marked seed, they are
@@ -433,7 +437,8 @@ defmodule Nx.Defn.Recompute do
       read_bytes: plan.read |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
       keep_bytes: plan.keep |> Map.values() |> Enum.map(&bytes/1) |> Enum.sum(),
       again_work: again |> Enum.map(&work/1) |> Enum.sum(),
-      estimated_peak: plan.estimated_peak
+      estimated_peak: plan.estimated_peak,
+      held_at_peak: plan.held_at_peak
     }
   end
 
@@ -878,7 +883,7 @@ defmodule Nx.Defn.Recompute do
       counted: counted,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
-      gradient: gradient_held(tangent, steps, readers)
+      gradient: gradient_held(tangent, steps, readers, tangent_users)
     }
 
     {keep, stops} =
@@ -899,6 +904,10 @@ defmodule Nx.Defn.Recompute do
       forward: forward,
       backward: backward,
       estimated_peak: estimated_peak(keep, estimate),
+      held_at_peak:
+        for {low, high, bytes, id} <- keep |> peak(estimate) |> elem(2) do
+          {Map.get(needed, id) || Map.fetch!(tangent, id), low, high, bytes}
+        end,
       budget_stops: Enum.reverse(stops)
     }
   end
@@ -968,8 +977,17 @@ defmodule Nx.Defn.Recompute do
   # counting the padding that places the gradient of one layer among the
   # weights of all of them made the end of the gradient the peak on the
   # host, where a compiler merges it.
-  defp gradient_held(tangent, steps, readers) do
-    for {id, node} <- tangent, node.data.op in [:dot, :conv] do
+  #
+  # An element-wise result that a `dot` or a `conv` of the gradient reads is
+  # counted too, such as the incoming gradient of a layer: an operand of
+  # those has to be in memory, whatever a compiler merges. Left out, the
+  # estimate was one such result under what XLA reports on every model
+  # measured.
+  defp gradient_held(tangent, steps, readers, users) do
+    for {id, node} <- tangent,
+        node.data.op in [:dot, :conv] or
+          ((node.data.op in @unary or node.data.op in @binary) and
+             read_by_unmerged?(node, users)) do
       last =
         case readers do
           %{^id => {_first, last}} -> last
@@ -978,6 +996,16 @@ defmodule Nx.Defn.Recompute do
 
       {Map.fetch!(steps, id), last, bytes(node), id}
     end
+  end
+
+  # Whether a `dot` or a `conv` of the gradient reads `node`, directly or
+  # through operations that only rearrange it.
+  defp read_by_unmerged?(%T{data: %Expr{id: id}}, users) do
+    users
+    |> Map.get(id, [])
+    |> Enum.any?(fn %T{data: %Expr{op: op}} = user ->
+      op in [:dot, :conv] or (op in @views and read_by_unmerged?(user, users))
+    end)
   end
 
   # Drops kept results, one at a time, until the estimate fits the budget
