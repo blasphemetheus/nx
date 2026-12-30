@@ -16,6 +16,22 @@ tenth of the search here.
 The search returns the plan of a start as it is on this model (92.5 MB against 96.7 MB plain)
 and on the GRU of the same shape (78.9 against 88.8, 729 s for 8 candidates).
 
+Why a candidate compiles slowly: the size of its program. The training step under five plans,
+with the lines of the program EXLA hands to XLA:
+
+  plan                        compiled in    memory     lines   barriers
+  plain                           12.0 s    96.7 MB     9,439        0
+  plan without options             6.4 s   101.3 MB    11,647      260
+  price 0.003                      6.2 s    92.5 MB    10,561      263
+  budget of zero                 127.8 s   110.1 MB   174,561    1,801
+  budget of zero, no marks       127.6 s   110.1 MB   174,561    1,801
+
+A plan as the cut leaves it is the size of the plain program and compiles faster. Dropping kept
+results down to a budget of zero makes the program 18 times as long: each state of the unrolled
+loop that is dropped is computed again from the one before it, which is dropped too. It also
+takes more memory than plain, so the search pays for candidates that cannot win. The marks play
+no part in the compile time.
+
 Replaying the drops: the candidates of a start are listed from one pass that drops kept results
 down to a budget of zero, and each candidate was then planned by dropping down to its own budget
 again. The pass now records its drops and a candidate follows them. The 15 CUDA searches of
