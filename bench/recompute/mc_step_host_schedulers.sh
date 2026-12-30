@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # mc_step.exs on four host models, with XLA's default CPU scheduler and the memory-optimized one.
-S=/tmp/claude-1000/s/451842053319/scratchpad/gap1
+S=${OUT:-/tmp/claude-1000/s/451842053319/scratchpad/gap1}
+mkdir -p $S
 B=/home/blewf/git/nx-mincut/bench/recompute
 cd /home/blewf/git/nx-mincut/exla
 export EXLA_CPU_ONLY=1 XLA_TARGET=cpu EXLA_TARGET=host BENCH_CLIENT=host

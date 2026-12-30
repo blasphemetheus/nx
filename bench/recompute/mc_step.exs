@@ -60,10 +60,17 @@ if System.get_env("MORE") do
     IO.puts("#{label}, not searched: #{mb.(bytes.(recompute: plan))} MB, #{ms.(recompute: plan)} ms")
   end
 
-  starts = for start <- [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]], do: start ++ [drops: :at_peak]
-  {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client, starts: starts) end)
-  candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
-  IO.puts("search, drops at the peak: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")
+  # EXTRA holds options added to every start of the second search.
+  extra = "EXTRA" |> System.get_env("[drops: :best]") |> Code.eval_string() |> elem(0)
+  starts = for start <- [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]], do: start ++ extra
+  {us, best} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client, starts: starts) end)
+  candidates = best.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
+  IO.puts("search, #{inspect(extra)}: #{mb.(best.memory)} MB, #{ms.(recompute: best.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")
+
+  # What each search measured: the estimate, the memory and the options.
+  for {label, result} <- [{"search", found}, {"second", best}], search <- result.searches, {options, estimate, memory, _time} <- search.measured do
+    IO.puts("  #{label}: estimate #{mb.(estimate)} MB, measured #{mb.(memory)} MB  #{inspect(Keyword.drop(options, [:compiler]))}")
+  end
 end
 
 # The weights after one step, against those of the plain step.

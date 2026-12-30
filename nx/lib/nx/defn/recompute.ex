@@ -889,7 +889,7 @@ defmodule Nx.Defn.Recompute do
     end
 
     steps = Enum.reduce(Map.values(tangent), %{}, &latest(&1, tangent_users, steps, merges, &2))
-    readers = reader_steps(tangent, steps, tangent_users, merges)
+    {readers, read_points} = reader_steps(tangent, steps, tangent_users, merges)
 
     # The search of a budget estimates the peak once per kept result per
     # drop, so what does not depend on the kept results is worked out here:
@@ -907,6 +907,10 @@ defmodule Nx.Defn.Recompute do
           input?(node) -> {id, :input}
           node.data.op in @scoped -> {id, :scoped}
           merges.(node) == :result -> {id, :merged}
+          # Over the limit, it is in memory when it is computed again, once
+          # for each reader: `:copies` makes a copy per reader of anything
+          # but a `dot` or a `conv`.
+          is_map_key(over, id) -> {id, {:each, bytes(node)}}
           true -> {id, bytes(node)}
         end
       end)
@@ -921,6 +925,7 @@ defmodule Nx.Defn.Recompute do
       on_demand: on_demand,
       depths: depths,
       steps: Map.take(readers, Map.keys(read)),
+      points: if(map_size(over) > 0, do: Map.take(read_points, Map.keys(read))),
       gradient: gradient_held(tangent, steps, readers, tangent_users, merges)
     }
 
@@ -1008,14 +1013,25 @@ defmodule Nx.Defn.Recompute do
   defp reader_steps(tangent, steps, users, merges) do
     runs = Enum.reduce(Map.values(tangent), %{}, &runs(&1, steps, users, merges, &2))
 
-    for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
-      readers ->
-        {low, high} = Map.fetch!(runs, id)
+    readers =
+      for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
+        readers ->
+          {low, high} = Map.fetch!(runs, id)
 
-        Map.update(readers, operand.data.id, {low, high}, fn {first, last} ->
-          {min(first, low), max(last, high)}
-        end)
-    end
+          Map.update(readers, operand.data.id, {low, high}, fn {first, last} ->
+            {min(first, low), max(last, high)}
+          end)
+      end
+
+    # The steps themselves, for a result that is made again for each reader.
+    points =
+      for {id, node} <- tangent, operand <- operand_nodes(node), reduce: %{} do
+        points ->
+          {low, high} = Map.fetch!(runs, id)
+          Map.update(points, operand.data.id, Enum.uniq([low, high]), &[low, high | &1])
+      end
+
+    {readers, Map.new(points, fn {id, steps} -> {id, Enum.sort(Enum.uniq(steps))} end)}
   end
 
   # The first and the last step an operation of the gradient runs at: its
@@ -1248,23 +1264,60 @@ defmodule Nx.Defn.Recompute do
         end
       end)
 
+    # The steps each result made again for each reader is read at. A result
+    # computed once and shared is read where it is first needed, and one
+    # merged into its readers where they are.
+    points =
+      if estimate.points do
+        Enum.reduce(order, estimate.points, fn {id, operands}, points ->
+          case spans do
+            %{^id => {low, _high}} when not is_map_key(keep, id) ->
+              mine =
+                case Map.fetch!(counted, id) do
+                  count when is_integer(count) -> [low]
+                  _merged_or_each -> Map.get(points, id, [low])
+                end
+
+              Enum.reduce(operands, points, fn operand, points ->
+                Map.update(points, operand, mine, &:lists.umerge(&1, mine))
+              end)
+
+            %{} ->
+              points
+          end
+        end)
+      end
+
     # A merged result computed again takes nothing and is left out.
     held =
-      for {id, {low, high}} <- spans,
-          count = Map.fetch!(counted, id),
-          count != :input,
-          is_map_key(keep, id) or count != :merged do
+      Enum.flat_map(spans, fn {id, {low, high}} ->
+        count = Map.fetch!(counted, id)
+
         cond do
+          count == :input ->
+            []
+
           is_map_key(keep, id) and is_map_key(on_demand, id) ->
-            {low, high, bytes(Map.fetch!(keep, id)), id}
+            [{low, high, bytes(Map.fetch!(keep, id)), id}]
 
           # Held from the function, before the first step of the gradient.
           is_map_key(keep, id) ->
-            {-1, high, bytes(Map.fetch!(keep, id)), id}
-          count == :scoped -> :scoped
-          true -> {low, high, count, id}
+            [{-1, high, bytes(Map.fetch!(keep, id)), id}]
+
+          count == :merged ->
+            []
+
+          count == :scoped ->
+            [:scoped]
+
+          is_integer(count) ->
+            [{low, high, count, id}]
+
+          true ->
+            {:each, bytes} = count
+            for step <- Map.get(points, id, [low]), do: {step, step, bytes, id}
         end
-      end
+      end)
 
     if :scoped in held, do: :scoped, else: held ++ gradient
   end
