@@ -1,0 +1,23 @@
+Where the search's time goes on an unrolled LSTM (CUDA, autotuner off, 2026-12-30)
+
+Edifice LSTM, batch 32, length 64, hidden 256, 2 layers. The stack of the process running
+EXLA.Defn.Recompute.search/3 was sampled every 100 ms over the whole of mc_edifice.exs.
+
+                                         drops found again   drops replayed
+  search, 8 candidates                         432 s              412 s
+  in EXLA.MLIR.Module.compile                  365 s              358 s
+  in most_at_once/1 and held/2                  33 s               15 s
+
+The plain program compiles in 12 s, so a planned one takes XLA about 45 s. An earlier note in
+mamba_default_plan_planner_time_drop_at_peak.txt put about 270 s of a 373 s search in the
+planner. That was inferred from the plain compile time and is wrong: the planner is under a
+tenth of the search here.
+
+The search returns the plan of a start as it is on this model (92.5 MB against 96.7 MB plain)
+and on the GRU of the same shape (78.9 against 88.8, 729 s for 8 candidates).
+
+Replaying the drops: the candidates of a start are listed from one pass that drops kept results
+down to a budget of zero, and each candidate was then planned by dropping down to its own budget
+again. The pass now records its drops and a candidate follows them. The 15 CUDA searches of
+mc_more.sh and the 12 host searches of mc_step_host_schedulers.sh return the same memory with
+it, in the same time to within 6%.

@@ -485,8 +485,13 @@ defmodule Nx.Defn.Recompute do
   # a budget of zero goes through, each at least a twentieth under the one
   # before it, and the last of them whatever it is under. A budget equal
   # to one of them stops there.
-  defp levels(value, gradients, opts) do
-    [first | rest] = cut(value, gradients, opts ++ [memory_budget: 0]).budget_stops
+  #
+  # Each carries the drops that budget went through, as `:replay`, so that
+  # planning it does not find them again.
+  defp levels(value, gradients, opts),
+    do: levels(cut(value, gradients, opts ++ [memory_budget: 0]), opts)
+
+  defp levels(%{budget_stops: [first | rest], budget_drops: drops}, opts) do
     lowest = List.last([first | rest])
 
     stops =
@@ -500,7 +505,7 @@ defmodule Nx.Defn.Recompute do
     for stop <- stops do
       for copies <- [:auto, :shared],
           marks <- @marks,
-          do: {opts ++ [memory_budget: stop, copies: copies] ++ marks, stop}
+          do: {opts ++ [memory_budget: stop, copies: copies, replay: drops] ++ marks, stop}
     end
   end
 
@@ -589,14 +594,14 @@ defmodule Nx.Defn.Recompute do
     # same results with and without a budget.
     all_levels =
       starts
-      |> Enum.uniq_by(fn start ->
-        kept = fn options ->
-          cut(value, gradients, opts ++ start ++ options).keep |> Map.keys()
-        end
-
-        {Enum.sort(kept.([])), Enum.sort(kept.(memory_budget: 0))}
+      |> Enum.map(fn start ->
+        {start, cut(value, gradients, opts ++ start),
+         cut(value, gradients, opts ++ start ++ [memory_budget: 0])}
       end)
-      |> Enum.map(&levels(value, gradients, opts ++ &1))
+      |> Enum.uniq_by(fn {_start, as_it_is, lowest} ->
+        {Enum.sort(Map.keys(as_it_is.keep)), Enum.sort(Map.keys(lowest.keep))}
+      end)
+      |> Enum.map(fn {start, _as_it_is, lowest} -> levels(lowest, opts ++ start) end)
 
     # The plans of each start estimated to fit, from the one that computes
     # the least again.
@@ -730,7 +735,13 @@ defmodule Nx.Defn.Recompute do
           {time, memory}
       end)
 
-    %{options: options, memory: memory, time: time, measured: measured}
+    # The drops are of this trace of the gradient and are left out of what
+    # is returned.
+    measured =
+      for {options, estimate, memory, time} <- measured,
+          do: {Keyword.delete(options, :replay), estimate, memory, time}
+
+    %{options: Keyword.delete(options, :replay), memory: memory, time: time, measured: measured}
   end
 
   # Measures one group of candidates after another, from the highest
@@ -983,14 +994,20 @@ defmodule Nx.Defn.Recompute do
     {keep, stops} =
       case opts[:memory_budget] do
         nil ->
-          {keep, [estimated_peak(keep, estimate)]}
+          {keep, [{estimated_peak(keep, estimate), nil}]}
 
         budget ->
           fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
           drops = Keyword.get(opts, :drops, :at_peak)
           past = Keyword.get(opts, :past, 0)
           peak = estimated_peak(keep, estimate)
-          within_budget(keep, peak, budget, fixed, estimate, drops, past)
+
+          # The drops a lower budget went through for this gradient are
+          # followed down to this one in place of being found again.
+          {keep, peak, stops} =
+            replay(keep, peak, [{peak, nil}], budget, Keyword.get(opts, :replay, []))
+
+          within_budget(keep, peak, stops, budget, fixed, estimate, drops, past)
       end
 
     %{
@@ -1008,7 +1025,8 @@ defmodule Nx.Defn.Recompute do
         for {low, high, bytes, id} <- List.wrap(with(:scoped <- held(keep, estimate), do: [])) do
           {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high, bytes}
         end,
-      budget_stops: Enum.reverse(stops)
+      budget_stops: stops |> Enum.reverse() |> Enum.map(&elem(&1, 0)),
+      budget_drops: for({peak, id} <- Enum.reverse(stops), id != nil, do: {id, peak})
     }
   end
 
@@ -1256,8 +1274,11 @@ defmodule Nx.Defn.Recompute do
   # estimate, each the one of the kept results held at the peak that raises
   # it least. The estimate covers the gradient only, and a drop it sees no
   # gain in can still lower what the function holds before the gradient.
-  defp within_budget(keep, peak, budget, fixed, estimate, drops, past),
-    do: within_budget(keep, peak, [peak], budget, fixed, estimate, drops, past)
+  defp replay(keep, peak, stops, budget, [{id, new_peak} | rest])
+       when peak > budget and is_map_key(keep, id),
+       do: replay(Map.delete(keep, id), new_peak, [{new_peak, id} | stops], budget, rest)
+
+  defp replay(keep, peak, stops, _budget, _drops), do: {keep, peak, stops}
 
   defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops, _past)
        when peak <= budget,
@@ -1329,7 +1350,8 @@ defmodule Nx.Defn.Recompute do
       {new_peak, _work, _depth, id} ->
         keep = Map.delete(keep, id)
         past = if new_peak < peak, do: past, else: past - 1
-        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate, drops, past)
+        stops = [{new_peak, id} | stops]
+        within_budget(keep, new_peak, stops, budget, fixed, estimate, drops, past)
 
       nil ->
         {keep, stops}

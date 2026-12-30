@@ -1,0 +1,47 @@
+Why the estimate is a third over on Mamba at a sequence length of 64 (CUDA, 2026-12-30)
+
+Plan without options, autotuner off, batch 32, hidden 256. Estimate against measured, MiB:
+
+  rule                                  mamba 2L/64  mamba 4L/64  mamba 2L/256  mamba2  gated SSM
+  measured                                  570.1        608.6       3946.1      127.3     48.1
+  as committed (limit 15, whole program)    765.0        801.8       4035.5      102.9     52.7
+  pad always merged                         751.0        787.8       3893.5      102.9     52.7
+  pad and slice always merged               697.0        733.8       3251.5      103.6     52.7
+  counted per merged result, limit 15       381.0        417.8       1987.5      101.5     52.6
+  per merged result, limit 1                876.9        913.6       4531.5      103.9     52.6
+  per merged result, limit 2                620.9        657.6       2995.5      103.4     52.6
+  per merged result, limit 3                684.9        721.6       3507.5      103.7     52.6
+  per merged result, limit 5                748.9        785.6       2995.5      102.7     52.6
+  per merged result, limit 8                505.0        541.8       3763.5      101.9     52.6
+
+No rule that counts repeats fits the three Mamba rows, and the estimate is not monotonic in the
+limit under either way of counting.
+
+What the estimate holds that XLA does not (2 layers, length 64): three `pad`s of 64 MiB. Each is
+read by two multiplies that would repeat it 13 and 8 times, 21 in all, over the limit of 15. XLA
+holds 8 results of 64 MiB at its peak where the estimate holds 11: four multiplies and one add of
+the scan computed again, and three results of the gradient.
+
+What XLA does (xla at 8dcd1021c7):
+
+  * The count of 15 (FusionNodeIndexingEvaluation::CodeDuplicationTooHigh) is used by the CPU
+    fusion only (cpu_instruction_fusion.cc). It also refuses to merge a pad, a concatenate, a
+    dot, a reduce or a reduce-window that would be emitted more than once or has more than one
+    user.
+  * On a GPU, priority fusion has one hard limit of this kind: the size of the merged code,
+    producer times its replication plus consumer, over kMaxIRSize = 10000
+    (GpuHloCostAnalysis::ProducerConsumerMergedTooLarge). kMaxBasicBlockSplitsPerFusion is not
+    read anywhere.
+  * What cuts the scan is the cost model: a producer is merged into all of its readers or none,
+    by the run time it estimates either way. In the compiled program the scan of one layer is
+    three fusions: the first stage with the exponential (one pad), then two fusions of two
+    outputs each holding 3 and 4 pads. The gradient fusions hold up to 6.
+
+So on a GPU the materialized results of a scan are set by an estimate of run time, and a count
+stands in for it only roughly. The count of 15 over the whole program is kept: it is 2% over at
+length 256 and it was within 0.6% on the six CUDA sweeps of section 3 of estimate_offset_named.txt. The searches
+measure, so the error changes which candidates are measured and not what is returned.
+
+The experiments are not in the tree. Per merged result: each operation carries, for every
+result it is merged into, the places it is computed for, and is over the limit when the places
+of one result sum past it.
