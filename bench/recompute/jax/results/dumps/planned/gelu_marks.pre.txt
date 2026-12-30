@@ -1,0 +1,1075 @@
+HloModule main, entry_computation_layout={(u8[8]{0}, f32[8,1024,1024]{2,1,0}, f32[32768,1024]{1,0})->(f32[], f32[8,1024,1024]{2,1,0})}
+
+%fused_computation.gemm_fusion_dot.27_computation (param_0: f32[32768,1024], param_1.2: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.2 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.0 = f32[1,1024,1024]{2,1,0} slice(%param_1.2), slice={[0:1], [0:1024], [0:1024]}
+  %bitcast.66 = f32[1024,1024]{1,0} bitcast(%slice.0)
+  %param_0 = f32[32768,1024]{1,0} parameter(0)
+  %dot.63 = f32[1024,32768]{0,1} dot(%bitcast.66, %param_0), lhs_contracting_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.98 = f32[32768,1024]{1,0} bitcast(%dot.63)
+}
+
+%fused_computation.gemm_fusion_dot.28_computation (param_0.2: f32[32768,1024], param_1.5: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.2 = f32[32768,1024]{1,0} parameter(0)
+  %constant_64 = f32[] constant(0.5)
+  %broadcast.47 = f32[32768,1024]{1,0} broadcast(%constant_64), dimensions={}
+  %multiply.42 = f32[32768,1024]{1,0} multiply(%param_0.2, %broadcast.47)
+  %param_1.5 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.1 = f32[1,1024,1024]{2,1,0} slice(%param_1.5), slice={[1:2], [0:1024], [0:1024]}
+  %bitcast.67 = f32[1024,1024]{1,0} bitcast(%slice.1)
+  ROOT %dot.10 = f32[32768,1024]{1,0} dot(%multiply.42, %bitcast.67), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.29_computation (param_0.1: f32[32768,1024], param_1.0: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.1 = f32[32768,1024]{1,0} parameter(0)
+  %constant_65 = f32[] constant(0.5)
+  %broadcast.48 = f32[32768,1024]{1,0} broadcast(%constant_65), dimensions={}
+  %multiply.43 = f32[32768,1024]{1,0} multiply(%param_0.1, %broadcast.48)
+  %param_1.0 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.2 = f32[1,1024,1024]{2,1,0} slice(%param_1.0), slice={[2:3], [0:1024], [0:1024]}
+  %bitcast.68 = f32[1024,1024]{1,0} bitcast(%slice.2)
+  ROOT %dot.11 = f32[32768,1024]{1,0} dot(%multiply.43, %bitcast.68), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.30_computation (param_0.3: f32[32768,1024], param_1.1: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.3 = f32[32768,1024]{1,0} parameter(0)
+  %constant_66 = f32[] constant(0.5)
+  %broadcast.49 = f32[32768,1024]{1,0} broadcast(%constant_66), dimensions={}
+  %multiply.44 = f32[32768,1024]{1,0} multiply(%param_0.3, %broadcast.49)
+  %param_1.1 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.3 = f32[1,1024,1024]{2,1,0} slice(%param_1.1), slice={[3:4], [0:1024], [0:1024]}
+  %bitcast.69 = f32[1024,1024]{1,0} bitcast(%slice.3)
+  ROOT %dot.12 = f32[32768,1024]{1,0} dot(%multiply.44, %bitcast.69), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.31_computation (param_0.4: f32[32768,1024], param_1.3: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.4 = f32[32768,1024]{1,0} parameter(0)
+  %constant_67 = f32[] constant(0.5)
+  %broadcast.50 = f32[32768,1024]{1,0} broadcast(%constant_67), dimensions={}
+  %multiply.45 = f32[32768,1024]{1,0} multiply(%param_0.4, %broadcast.50)
+  %param_1.3 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.4 = f32[1,1024,1024]{2,1,0} slice(%param_1.3), slice={[4:5], [0:1024], [0:1024]}
+  %bitcast.70 = f32[1024,1024]{1,0} bitcast(%slice.4)
+  ROOT %dot.13 = f32[32768,1024]{1,0} dot(%multiply.45, %bitcast.70), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.32_computation (param_0.5: f32[32768,1024], param_1.4: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.5 = f32[32768,1024]{1,0} parameter(0)
+  %constant_68 = f32[] constant(0.5)
+  %broadcast.51 = f32[32768,1024]{1,0} broadcast(%constant_68), dimensions={}
+  %multiply.46 = f32[32768,1024]{1,0} multiply(%param_0.5, %broadcast.51)
+  %param_1.4 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.5 = f32[1,1024,1024]{2,1,0} slice(%param_1.4), slice={[5:6], [0:1024], [0:1024]}
+  %bitcast.71 = f32[1024,1024]{1,0} bitcast(%slice.5)
+  ROOT %dot.14 = f32[32768,1024]{1,0} dot(%multiply.46, %bitcast.71), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.33_computation (param_0.6: f32[32768,1024], param_1.6: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.6 = f32[32768,1024]{1,0} parameter(0)
+  %constant_69 = f32[] constant(0.5)
+  %broadcast.52 = f32[32768,1024]{1,0} broadcast(%constant_69), dimensions={}
+  %multiply.47 = f32[32768,1024]{1,0} multiply(%param_0.6, %broadcast.52)
+  %param_1.6 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.6 = f32[1,1024,1024]{2,1,0} slice(%param_1.6), slice={[6:7], [0:1024], [0:1024]}
+  %bitcast.72 = f32[1024,1024]{1,0} bitcast(%slice.6)
+  ROOT %dot.15 = f32[32768,1024]{1,0} dot(%multiply.47, %bitcast.72), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.34_computation (param_0.7: f32[32768,1024], param_1.7: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_0.7 = f32[32768,1024]{1,0} parameter(0)
+  %constant_70 = f32[] constant(0.5)
+  %broadcast.53 = f32[32768,1024]{1,0} broadcast(%constant_70), dimensions={}
+  %multiply.48 = f32[32768,1024]{1,0} multiply(%param_0.7, %broadcast.53)
+  %param_1.7 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.7 = f32[1,1024,1024]{2,1,0} slice(%param_1.7), slice={[7:8], [0:1024], [0:1024]}
+  %bitcast.73 = f32[1024,1024]{1,0} bitcast(%slice.7)
+  ROOT %dot.16 = f32[32768,1024]{1,0} dot(%multiply.48, %bitcast.73), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.1_computation (param_0.8: f32[4,8192,1024], param_1.8: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.8 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_71 = f32[] constant(0.5)
+  %broadcast.54 = f32[4,8192,1024]{2,1,0} broadcast(%constant_71), dimensions={}
+  %multiply.49 = f32[4,8192,1024]{2,1,0} multiply(%param_1.8, %broadcast.54)
+  %param_0.8 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.64 = f32[4,1024,1024]{1,2,0} dot(%multiply.49, %param_0.8), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.99 = f32[4,1024,1024]{2,1,0} bitcast(%dot.64)
+}
+
+%fused_computation.gemm_fusion_dot.36_computation (param_0.9: f32[32768,1024], param_1.9: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.9 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.8 = f32[1,1024,1024]{2,1,0} slice(%param_1.9), slice={[7:8], [0:1024], [0:1024]}
+  %bitcast.76 = f32[1024,1024]{1,0} bitcast(%slice.8)
+  %param_0.9 = f32[32768,1024]{1,0} parameter(0)
+  %dot.65 = f32[1024,32768]{0,1} dot(%bitcast.76, %param_0.9), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.100 = f32[32768,1024]{1,0} bitcast(%dot.65)
+}
+
+%fused_computation.gemm_fusion_dot.2_computation (param_0.10: f32[4,8192,1024], param_1.10: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.10 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_72 = f32[] constant(0.5)
+  %broadcast.55 = f32[4,8192,1024]{2,1,0} broadcast(%constant_72), dimensions={}
+  %multiply.50 = f32[4,8192,1024]{2,1,0} multiply(%param_1.10, %broadcast.55)
+  %param_0.10 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.66 = f32[4,1024,1024]{1,2,0} dot(%multiply.50, %param_0.10), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.101 = f32[4,1024,1024]{2,1,0} bitcast(%dot.66)
+}
+
+%fused_computation.gemm_fusion_dot.38_computation (param_0.11: f32[32768,1024], param_1.11: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.11 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.18 = f32[1,1024,1024]{2,1,0} slice(%param_1.11), slice={[6:7], [0:1024], [0:1024]}
+  %bitcast.79 = f32[1024,1024]{1,0} bitcast(%slice.18)
+  %param_0.11 = f32[32768,1024]{1,0} parameter(0)
+  %dot.67 = f32[1024,32768]{0,1} dot(%bitcast.79, %param_0.11), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.102 = f32[32768,1024]{1,0} bitcast(%dot.67)
+}
+
+%fused_computation.gemm_fusion_dot.39_computation (param_0.12: f32[1024,1024], param_1.12: f32[32768,1024]) -> f32[32768,1024] {
+  %param_1.12 = f32[32768,1024]{1,0} parameter(1)
+  %constant_73 = f32[] constant(0.5)
+  %broadcast.56 = f32[32768,1024]{1,0} broadcast(%constant_73), dimensions={}
+  %multiply.51 = f32[32768,1024]{1,0} multiply(%param_1.12, %broadcast.56)
+  %param_0.12 = f32[1024,1024]{1,0} parameter(0)
+  ROOT %dot.21 = f32[32768,1024]{1,0} dot(%multiply.51, %param_0.12), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.3_computation (param_0.13: f32[4,8192,1024], param_1.13: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.13 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_74 = f32[] constant(0.5)
+  %broadcast.57 = f32[4,8192,1024]{2,1,0} broadcast(%constant_74), dimensions={}
+  %multiply.52 = f32[4,8192,1024]{2,1,0} multiply(%param_1.13, %broadcast.57)
+  %param_0.13 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.68 = f32[4,1024,1024]{1,2,0} dot(%multiply.52, %param_0.13), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.103 = f32[4,1024,1024]{2,1,0} bitcast(%dot.68)
+}
+
+%fused_computation.gemm_fusion_dot.41_computation (param_0.14: f32[32768,1024], param_1.14: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.14 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.19 = f32[1,1024,1024]{2,1,0} slice(%param_1.14), slice={[5:6], [0:1024], [0:1024]}
+  %bitcast.82 = f32[1024,1024]{1,0} bitcast(%slice.19)
+  %param_0.14 = f32[32768,1024]{1,0} parameter(0)
+  %dot.69 = f32[1024,32768]{0,1} dot(%bitcast.82, %param_0.14), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.104 = f32[32768,1024]{1,0} bitcast(%dot.69)
+}
+
+%fused_computation.gemm_fusion_dot.4_computation (param_0.15: f32[4,8192,1024], param_1.15: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.15 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_75 = f32[] constant(0.5)
+  %broadcast.58 = f32[4,8192,1024]{2,1,0} broadcast(%constant_75), dimensions={}
+  %multiply.53 = f32[4,8192,1024]{2,1,0} multiply(%param_1.15, %broadcast.58)
+  %param_0.15 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.70 = f32[4,1024,1024]{1,2,0} dot(%multiply.53, %param_0.15), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.105 = f32[4,1024,1024]{2,1,0} bitcast(%dot.70)
+}
+
+%fused_computation.gemm_fusion_dot.43_computation (param_0.16: f32[32768,1024], param_1.16: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.16 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.20 = f32[1,1024,1024]{2,1,0} slice(%param_1.16), slice={[4:5], [0:1024], [0:1024]}
+  %bitcast.85 = f32[1024,1024]{1,0} bitcast(%slice.20)
+  %param_0.16 = f32[32768,1024]{1,0} parameter(0)
+  %dot.71 = f32[1024,32768]{0,1} dot(%bitcast.85, %param_0.16), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.106 = f32[32768,1024]{1,0} bitcast(%dot.71)
+}
+
+%fused_computation.gemm_fusion_dot.44_computation (param_0.17: f32[32768,1024], param_1.17: f32[1024,1024]) -> f32[32768,1024] {
+  %param_0.17 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.17 = f32[1024,1024]{1,0} parameter(1)
+  ROOT %dot.26 = f32[32768,1024]{1,0} dot(%param_0.17, %param_1.17), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.45_computation (param_0.18: f32[1024,1024], param_1.18: f32[32768,1024]) -> f32[32768,1024] {
+  %param_1.18 = f32[32768,1024]{1,0} parameter(1)
+  %constant_76 = f32[] constant(0.5)
+  %broadcast.59 = f32[32768,1024]{1,0} broadcast(%constant_76), dimensions={}
+  %multiply.54 = f32[32768,1024]{1,0} multiply(%param_1.18, %broadcast.59)
+  %param_0.18 = f32[1024,1024]{1,0} parameter(0)
+  ROOT %dot.54 = f32[32768,1024]{1,0} dot(%multiply.54, %param_0.18), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.46_computation (param_0.19: f32[1024,1024], param_1.19: f32[32768,1024]) -> f32[32768,1024] {
+  %param_1.19 = f32[32768,1024]{1,0} parameter(1)
+  %constant_77 = f32[] constant(0.5)
+  %broadcast.60 = f32[32768,1024]{1,0} broadcast(%constant_77), dimensions={}
+  %multiply.55 = f32[32768,1024]{1,0} multiply(%param_1.19, %broadcast.60)
+  %param_0.19 = f32[1024,1024]{1,0} parameter(0)
+  ROOT %dot.55 = f32[32768,1024]{1,0} dot(%multiply.55, %param_0.19), lhs_contracting_dims={1}, rhs_contracting_dims={0}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.5_computation (param_0.20: f32[4,8192,1024], param_1.20: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.20 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_78 = f32[] constant(0.5)
+  %broadcast.61 = f32[4,8192,1024]{2,1,0} broadcast(%constant_78), dimensions={}
+  %multiply.56 = f32[4,8192,1024]{2,1,0} multiply(%param_1.20, %broadcast.61)
+  %param_0.20 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.72 = f32[4,1024,1024]{1,2,0} dot(%multiply.56, %param_0.20), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.107 = f32[4,1024,1024]{2,1,0} bitcast(%dot.72)
+}
+
+%fused_computation.gemm_fusion_dot.48_computation (param_0.21: f32[32768,1024], param_1.21: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.21 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.21 = f32[1,1024,1024]{2,1,0} slice(%param_1.21), slice={[3:4], [0:1024], [0:1024]}
+  %bitcast.89 = f32[1024,1024]{1,0} bitcast(%slice.21)
+  %param_0.21 = f32[32768,1024]{1,0} parameter(0)
+  %dot.73 = f32[1024,32768]{0,1} dot(%bitcast.89, %param_0.21), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.108 = f32[32768,1024]{1,0} bitcast(%dot.73)
+}
+
+%fused_computation.gemm_fusion_dot.6_computation (param_0.22: f32[4,8192,1024], param_1.22: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.22 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_79 = f32[] constant(0.5)
+  %broadcast.62 = f32[4,8192,1024]{2,1,0} broadcast(%constant_79), dimensions={}
+  %multiply.57 = f32[4,8192,1024]{2,1,0} multiply(%param_1.22, %broadcast.62)
+  %param_0.22 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.74 = f32[4,1024,1024]{1,2,0} dot(%multiply.57, %param_0.22), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.109 = f32[4,1024,1024]{2,1,0} bitcast(%dot.74)
+}
+
+%fused_computation.gemm_fusion_dot.50_computation (param_0.23: f32[32768,1024], param_1.23: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.23 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.22 = f32[1,1024,1024]{2,1,0} slice(%param_1.23), slice={[2:3], [0:1024], [0:1024]}
+  %bitcast.92 = f32[1024,1024]{1,0} bitcast(%slice.22)
+  %param_0.23 = f32[32768,1024]{1,0} parameter(0)
+  %dot.75 = f32[1024,32768]{0,1} dot(%bitcast.92, %param_0.23), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.110 = f32[32768,1024]{1,0} bitcast(%dot.75)
+}
+
+%fused_computation.gemm_fusion_dot.7_computation (param_0.24: f32[4,8192,1024], param_1.24: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_1.24 = f32[4,8192,1024]{2,1,0} parameter(1)
+  %constant_80 = f32[] constant(0.5)
+  %broadcast.63 = f32[4,8192,1024]{2,1,0} broadcast(%constant_80), dimensions={}
+  %multiply.58 = f32[4,8192,1024]{2,1,0} multiply(%param_1.24, %broadcast.63)
+  %param_0.24 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %dot.76 = f32[4,1024,1024]{1,2,0} dot(%multiply.58, %param_0.24), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.111 = f32[4,1024,1024]{2,1,0} bitcast(%dot.76)
+}
+
+%fused_computation.gemm_fusion_dot.52_computation (param_0.25: f32[32768,1024], param_1.25: f32[8,1024,1024]) -> f32[32768,1024] {
+  %param_1.25 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %slice.23 = f32[1,1024,1024]{2,1,0} slice(%param_1.25), slice={[1:2], [0:1024], [0:1024]}
+  %bitcast.95 = f32[1024,1024]{1,0} bitcast(%slice.23)
+  %param_0.25 = f32[32768,1024]{1,0} parameter(0)
+  %dot.77 = f32[1024,32768]{0,1} dot(%bitcast.95, %param_0.25), lhs_contracting_dims={1}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+  ROOT %bitcast.112 = f32[32768,1024]{1,0} bitcast(%dot.77)
+}
+
+%fused_computation.gemm_fusion_dot.8_computation (param_0.26: f32[4,8192,1024], param_1.26: f32[4,8192,1024]) -> f32[4,1024,1024] {
+  %param_0.26 = f32[4,8192,1024]{2,1,0} parameter(0)
+  %param_1.26 = f32[4,8192,1024]{2,1,0} parameter(1)
+  ROOT %dot.62 = f32[4,1024,1024]{2,1,0} dot(%param_0.26, %param_1.26), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, backend_config={"sizes":["16"]}
+}
+
+%region_0.1 (Arg_0.2: f32[], Arg_1.2: f32[]) -> f32[] {
+  %Arg_1.2 = f32[] parameter(1)
+  %Arg_0.2 = f32[] parameter(0)
+  ROOT %add.9.0 = f32[] add(%Arg_1.2, %Arg_0.2)
+}
+
+%fused_reduce (param_0.520: f32[32768,1024]) -> f32[4096] {
+  %param_0.520 = f32[32768,1024]{1,0} parameter(0)
+  %constant_254 = f32[] constant(0.707106769)
+  %broadcast.228 = f32[32768,1024]{1,0} broadcast(%constant_254), dimensions={}
+  %multiply.7.5 = f32[32768,1024]{1,0} multiply(%param_0.520, %broadcast.228)
+  %erf.33.3 = f32[32768,1024]{1,0} erf(%multiply.7.5)
+  %constant_17_9 = f32[] constant(1)
+  %broadcast.8.80 = f32[32768,1024]{1,0} broadcast(%constant_17_9), dimensions={}
+  %add.50.5 = f32[32768,1024]{1,0} add(%erf.33.3, %broadcast.8.80)
+  %multiply.104.3 = f32[32768,1024]{1,0} multiply(%param_0.520, %add.50.5)
+  %constant_16_9 = f32[] constant(0.5)
+  %broadcast.7.67 = f32[32768,1024]{1,0} broadcast(%constant_16_9), dimensions={}
+  %multiply.105.3 = f32[32768,1024]{1,0} multiply(%multiply.104.3, %broadcast.7.67)
+  %bitcast.156.1 = f32[4096,8192]{1,0} bitcast(%multiply.105.3)
+  %constant_27_3 = f32[] constant(0)
+  ROOT %reduce.10.1 = f32[4096]{0} reduce(%bitcast.156.1, %constant_27_3), dimensions={1}, to_apply=%region_0.1
+}
+
+%fused_add (param_0.534: f32[32768,1024], param_1.683: f32[32768,1024], param_2.325: f32[32768,1024], param_3.172: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.172 = f32[32768,1024]{1,0} parameter(3)
+  %constant_265 = f32[] constant(0.707106769)
+  %broadcast.210 = f32[32768,1024]{1,0} broadcast(%constant_265), dimensions={}
+  %multiply.16.5 = f32[32768,1024]{1,0} multiply(%param_3.172, %broadcast.210)
+  %erf.38.3 = f32[32768,1024]{1,0} erf(%multiply.16.5)
+  %constant_17_14 = f32[] constant(1)
+  %broadcast.8.66 = f32[32768,1024]{1,0} broadcast(%constant_17_14), dimensions={}
+  %add.57.5 = f32[32768,1024]{1,0} add(%erf.38.3, %broadcast.8.66)
+  %param_2.325 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.122.3 = f32[32768,1024]{1,0} multiply(%add.57.5, %param_2.325)
+  %constant_16_1 = f32[] constant(0.5)
+  %broadcast.7.51 = f32[32768,1024]{1,0} broadcast(%constant_16_1), dimensions={}
+  %multiply.123.3 = f32[32768,1024]{1,0} multiply(%multiply.122.3, %broadcast.7.51)
+  %param_1.683 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.17.5 = f32[32768,1024]{1,0} multiply(%param_1.683, %broadcast.210)
+  %multiply.125.13 = f32[32768,1024]{1,0} multiply(%multiply.17.5, %multiply.17.5)
+  %negate.10.13 = f32[32768,1024]{1,0} negate(%multiply.125.13)
+  %exponential.10.11 = f32[32768,1024]{1,0} exponential(%negate.10.13)
+  %param_0.534 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.126.9 = f32[32768,1024]{1,0} multiply(%exponential.10.11, %param_0.534)
+  %multiply.127.7 = f32[32768,1024]{1,0} multiply(%multiply.126.9, %broadcast.7.51)
+  %constant_14_4 = f32[] constant(1.12837923)
+  %broadcast.5.26 = f32[32768,1024]{1,0} broadcast(%constant_14_4), dimensions={}
+  %multiply.128.5 = f32[32768,1024]{1,0} multiply(%multiply.127.7, %broadcast.5.26)
+  %multiply.18.3 = f32[32768,1024]{1,0} multiply(%multiply.128.5, %broadcast.210)
+  ROOT %add.58.1 = f32[32768,1024]{1,0} add(%multiply.123.3, %multiply.18.3)
+}
+
+%fused_add.1 (param_0.532: f32[32768,1024], param_1.681: f32[32768,1024], param_2.323: f32[32768,1024], param_3.170: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.170 = f32[32768,1024]{1,0} parameter(3)
+  %constant_261 = f32[] constant(0.707106769)
+  %broadcast.218 = f32[32768,1024]{1,0} broadcast(%constant_261), dimensions={}
+  %multiply.12.5 = f32[32768,1024]{1,0} multiply(%param_3.170, %broadcast.218)
+  %erf.36.3 = f32[32768,1024]{1,0} erf(%multiply.12.5)
+  %constant_17_12 = f32[] constant(1)
+  %broadcast.8.72 = f32[32768,1024]{1,0} broadcast(%constant_17_12), dimensions={}
+  %add.54.5 = f32[32768,1024]{1,0} add(%erf.36.3, %broadcast.8.72)
+  %param_2.323 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.113.3 = f32[32768,1024]{1,0} multiply(%add.54.5, %param_2.323)
+  %constant_16_8 = f32[] constant(0.5)
+  %broadcast.7.55 = f32[32768,1024]{1,0} broadcast(%constant_16_8), dimensions={}
+  %multiply.114.3 = f32[32768,1024]{1,0} multiply(%multiply.113.3, %broadcast.7.55)
+  %param_1.681 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.13.5 = f32[32768,1024]{1,0} multiply(%param_1.681, %broadcast.218)
+  %multiply.116.13 = f32[32768,1024]{1,0} multiply(%multiply.13.5, %multiply.13.5)
+  %negate.9.13 = f32[32768,1024]{1,0} negate(%multiply.116.13)
+  %exponential.9.11 = f32[32768,1024]{1,0} exponential(%negate.9.13)
+  %param_0.532 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.117.9 = f32[32768,1024]{1,0} multiply(%exponential.9.11, %param_0.532)
+  %multiply.118.7 = f32[32768,1024]{1,0} multiply(%multiply.117.9, %broadcast.7.55)
+  %constant_14_3 = f32[] constant(1.12837923)
+  %broadcast.5.28 = f32[32768,1024]{1,0} broadcast(%constant_14_3), dimensions={}
+  %multiply.119.5 = f32[32768,1024]{1,0} multiply(%multiply.118.7, %broadcast.5.28)
+  %multiply.14.3 = f32[32768,1024]{1,0} multiply(%multiply.119.5, %broadcast.218)
+  ROOT %add.55.1 = f32[32768,1024]{1,0} add(%multiply.114.3, %multiply.14.3)
+}
+
+%fused_add.2 (param_0.529: f32[32768,1024], param_1.678: f32[32768,1024], param_2.320: f32[32768,1024], param_3.168: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.168 = f32[32768,1024]{1,0} parameter(3)
+  %constant_256 = f32[] constant(0.707106769)
+  %broadcast.174 = f32[32768,1024]{1,0} broadcast(%constant_256), dimensions={}
+  %multiply.31.5 = f32[32768,1024]{1,0} multiply(%param_3.168, %broadcast.174)
+  %erf.47.3 = f32[32768,1024]{1,0} erf(%multiply.31.5)
+  %constant_17_23 = f32[] constant(1)
+  %broadcast.8.42 = f32[32768,1024]{1,0} broadcast(%constant_17_23), dimensions={}
+  %add.69.5 = f32[32768,1024]{1,0} add(%erf.47.3, %broadcast.8.42)
+  %param_2.320 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.155.3 = f32[32768,1024]{1,0} multiply(%add.69.5, %param_2.320)
+  %constant_16_5 = f32[] constant(0.5)
+  %broadcast.7.59 = f32[32768,1024]{1,0} broadcast(%constant_16_5), dimensions={}
+  %multiply.156.3 = f32[32768,1024]{1,0} multiply(%multiply.155.3, %broadcast.7.59)
+  %param_1.678 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.32.5 = f32[32768,1024]{1,0} multiply(%param_1.678, %broadcast.174)
+  %multiply.158.13 = f32[32768,1024]{1,0} multiply(%multiply.32.5, %multiply.32.5)
+  %negate.13.13 = f32[32768,1024]{1,0} negate(%multiply.158.13)
+  %exponential.13.11 = f32[32768,1024]{1,0} exponential(%negate.13.13)
+  %param_0.529 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.159.9 = f32[32768,1024]{1,0} multiply(%exponential.13.11, %param_0.529)
+  %multiply.160.7 = f32[32768,1024]{1,0} multiply(%multiply.159.9, %broadcast.7.59)
+  %constant_14_7 = f32[] constant(1.12837923)
+  %broadcast.5.30 = f32[32768,1024]{1,0} broadcast(%constant_14_7), dimensions={}
+  %multiply.161.5 = f32[32768,1024]{1,0} multiply(%multiply.160.7, %broadcast.5.30)
+  %multiply.33.3 = f32[32768,1024]{1,0} multiply(%multiply.161.5, %broadcast.174)
+  ROOT %add.70.1 = f32[32768,1024]{1,0} add(%multiply.156.3, %multiply.33.3)
+}
+
+%fused_add.3 (param_0.530: f32[32768,1024], param_1.679: f32[32768,1024], param_2.321: f32[32768,1024]) -> f32[32768,1024] {
+  %param_2.321 = f32[32768,1024]{1,0} parameter(2)
+  %constant_257 = f32[] constant(0.707106769)
+  %broadcast.224 = f32[32768,1024]{1,0} broadcast(%constant_257), dimensions={}
+  %multiply.8.3 = f32[32768,1024]{1,0} multiply(%param_2.321, %broadcast.224)
+  %erf.34.1 = f32[32768,1024]{1,0} erf(%multiply.8.3)
+  %constant_17_10 = f32[] constant(1)
+  %broadcast.8.76 = f32[32768,1024]{1,0} broadcast(%constant_17_10), dimensions={}
+  %add.51.3 = f32[32768,1024]{1,0} add(%erf.34.1, %broadcast.8.76)
+  %constant_16_2 = f32[] constant(0.5)
+  %broadcast.7.63 = f32[32768,1024]{1,0} broadcast(%constant_16_2), dimensions={}
+  %multiply.106.3 = f32[32768,1024]{1,0} multiply(%add.51.3, %broadcast.7.63)
+  %param_1.679 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.9.5 = f32[32768,1024]{1,0} multiply(%param_1.679, %broadcast.224)
+  %multiply.107.13 = f32[32768,1024]{1,0} multiply(%multiply.9.5, %multiply.9.5)
+  %negate.8.13 = f32[32768,1024]{1,0} negate(%multiply.107.13)
+  %exponential.8.11 = f32[32768,1024]{1,0} exponential(%negate.8.13)
+  %param_0.530 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.108.9 = f32[32768,1024]{1,0} multiply(%exponential.8.11, %param_0.530)
+  %multiply.109.7 = f32[32768,1024]{1,0} multiply(%multiply.108.9, %broadcast.7.63)
+  %constant_14_2 = f32[] constant(1.12837923)
+  %broadcast.5.32 = f32[32768,1024]{1,0} broadcast(%constant_14_2), dimensions={}
+  %multiply.110.5 = f32[32768,1024]{1,0} multiply(%multiply.109.7, %broadcast.5.32)
+  %multiply.10.3 = f32[32768,1024]{1,0} multiply(%multiply.110.5, %broadcast.224)
+  ROOT %add.52.1 = f32[32768,1024]{1,0} add(%multiply.106.3, %multiply.10.3)
+}
+
+%fused_add.4 (param_0.535: f32[32768,1024], param_1.684: f32[32768,1024], param_2.326: f32[32768,1024], param_3.173: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.173 = f32[32768,1024]{1,0} parameter(3)
+  %constant_270 = f32[] constant(0.707106769)
+  %broadcast.198 = f32[32768,1024]{1,0} broadcast(%constant_270), dimensions={}
+  %multiply.21.5 = f32[32768,1024]{1,0} multiply(%param_3.173, %broadcast.198)
+  %erf.41.3 = f32[32768,1024]{1,0} erf(%multiply.21.5)
+  %constant_17_17 = f32[] constant(1)
+  %broadcast.8.58 = f32[32768,1024]{1,0} broadcast(%constant_17_17), dimensions={}
+  %add.61.5 = f32[32768,1024]{1,0} add(%erf.41.3, %broadcast.8.58)
+  %param_2.326 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.133.3 = f32[32768,1024]{1,0} multiply(%add.61.5, %param_2.326)
+  %constant_16_7 = f32[] constant(0.5)
+  %broadcast.7.69 = f32[32768,1024]{1,0} broadcast(%constant_16_7), dimensions={}
+  %multiply.134.3 = f32[32768,1024]{1,0} multiply(%multiply.133.3, %broadcast.7.69)
+  %param_1.684 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.22.5 = f32[32768,1024]{1,0} multiply(%param_1.684, %broadcast.198)
+  %multiply.136.13 = f32[32768,1024]{1,0} multiply(%multiply.22.5, %multiply.22.5)
+  %negate.11.13 = f32[32768,1024]{1,0} negate(%multiply.136.13)
+  %exponential.11.11 = f32[32768,1024]{1,0} exponential(%negate.11.13)
+  %param_0.535 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.137.9 = f32[32768,1024]{1,0} multiply(%exponential.11.11, %param_0.535)
+  %multiply.138.7 = f32[32768,1024]{1,0} multiply(%multiply.137.9, %broadcast.7.69)
+  %constant_14_5 = f32[] constant(1.12837923)
+  %broadcast.5.34 = f32[32768,1024]{1,0} broadcast(%constant_14_5), dimensions={}
+  %multiply.139.5 = f32[32768,1024]{1,0} multiply(%multiply.138.7, %broadcast.5.34)
+  %multiply.23.3 = f32[32768,1024]{1,0} multiply(%multiply.139.5, %broadcast.198)
+  ROOT %add.62.1 = f32[32768,1024]{1,0} add(%multiply.134.3, %multiply.23.3)
+}
+
+%fused_add.5 (param_0.531: f32[32768,1024], param_1.680: f32[32768,1024], param_2.322: f32[32768,1024], param_3.169: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.169 = f32[32768,1024]{1,0} parameter(3)
+  %constant_259 = f32[] constant(0.707106769)
+  %broadcast.166 = f32[32768,1024]{1,0} broadcast(%constant_259), dimensions={}
+  %multiply.35.5 = f32[32768,1024]{1,0} multiply(%param_3.169, %broadcast.166)
+  %erf.49.3 = f32[32768,1024]{1,0} erf(%multiply.35.5)
+  %constant_17_25 = f32[] constant(1)
+  %broadcast.8.36 = f32[32768,1024]{1,0} broadcast(%constant_17_25), dimensions={}
+  %add.72.5 = f32[32768,1024]{1,0} add(%erf.49.3, %broadcast.8.36)
+  %param_2.322 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.164.3 = f32[32768,1024]{1,0} multiply(%add.72.5, %param_2.322)
+  %constant_16_6 = f32[] constant(0.5)
+  %broadcast.7.73 = f32[32768,1024]{1,0} broadcast(%constant_16_6), dimensions={}
+  %multiply.165.3 = f32[32768,1024]{1,0} multiply(%multiply.164.3, %broadcast.7.73)
+  %param_1.680 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.36.5 = f32[32768,1024]{1,0} multiply(%param_1.680, %broadcast.166)
+  %multiply.167.13 = f32[32768,1024]{1,0} multiply(%multiply.36.5, %multiply.36.5)
+  %negate.14.13 = f32[32768,1024]{1,0} negate(%multiply.167.13)
+  %exponential.14.11 = f32[32768,1024]{1,0} exponential(%negate.14.13)
+  %param_0.531 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.168.9 = f32[32768,1024]{1,0} multiply(%exponential.14.11, %param_0.531)
+  %multiply.169.7 = f32[32768,1024]{1,0} multiply(%multiply.168.9, %broadcast.7.73)
+  %constant_14_8 = f32[] constant(1.12837923)
+  %broadcast.5.36 = f32[32768,1024]{1,0} broadcast(%constant_14_8), dimensions={}
+  %multiply.170.5 = f32[32768,1024]{1,0} multiply(%multiply.169.7, %broadcast.5.36)
+  %multiply.37.3 = f32[32768,1024]{1,0} multiply(%multiply.170.5, %broadcast.166)
+  ROOT %add.73.1 = f32[32768,1024]{1,0} add(%multiply.165.3, %multiply.37.3)
+}
+
+%fused_add.6 (param_0.533: f32[32768,1024], param_1.682: f32[32768,1024], param_2.324: f32[32768,1024], param_3.171: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.171 = f32[32768,1024]{1,0} parameter(3)
+  %constant_263 = f32[] constant(0.707106769)
+  %broadcast.190 = f32[32768,1024]{1,0} broadcast(%constant_263), dimensions={}
+  %multiply.25.5 = f32[32768,1024]{1,0} multiply(%param_3.171, %broadcast.190)
+  %erf.43.3 = f32[32768,1024]{1,0} erf(%multiply.25.5)
+  %constant_17_19 = f32[] constant(1)
+  %broadcast.8.52 = f32[32768,1024]{1,0} broadcast(%constant_17_19), dimensions={}
+  %add.64.5 = f32[32768,1024]{1,0} add(%erf.43.3, %broadcast.8.52)
+  %param_2.324 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.142.3 = f32[32768,1024]{1,0} multiply(%add.64.5, %param_2.324)
+  %constant_16_4 = f32[] constant(0.5)
+  %broadcast.7.77 = f32[32768,1024]{1,0} broadcast(%constant_16_4), dimensions={}
+  %multiply.143.3 = f32[32768,1024]{1,0} multiply(%multiply.142.3, %broadcast.7.77)
+  %param_1.682 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.26.5 = f32[32768,1024]{1,0} multiply(%param_1.682, %broadcast.190)
+  %multiply.145.13 = f32[32768,1024]{1,0} multiply(%multiply.26.5, %multiply.26.5)
+  %negate.12.13 = f32[32768,1024]{1,0} negate(%multiply.145.13)
+  %exponential.12.11 = f32[32768,1024]{1,0} exponential(%negate.12.13)
+  %param_0.533 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.146.9 = f32[32768,1024]{1,0} multiply(%exponential.12.11, %param_0.533)
+  %multiply.147.7 = f32[32768,1024]{1,0} multiply(%multiply.146.9, %broadcast.7.77)
+  %constant_14_6 = f32[] constant(1.12837923)
+  %broadcast.5.38 = f32[32768,1024]{1,0} broadcast(%constant_14_6), dimensions={}
+  %multiply.148.5 = f32[32768,1024]{1,0} multiply(%multiply.147.7, %broadcast.5.38)
+  %multiply.27.3 = f32[32768,1024]{1,0} multiply(%multiply.148.5, %broadcast.190)
+  ROOT %add.65.1 = f32[32768,1024]{1,0} add(%multiply.143.3, %multiply.27.3)
+}
+
+%fused_add.7 (param_0.528: f32[32768,1024], param_1.677: f32[32768,1024], param_2.319: f32[32768,1024], param_3.167: f32[32768,1024]) -> f32[32768,1024] {
+  %param_3.167 = f32[32768,1024]{1,0} parameter(3)
+  %constant_246 = f32[] constant(0.707106769)
+  %broadcast.158 = f32[32768,1024]{1,0} broadcast(%constant_246), dimensions={}
+  %multiply.39.5 = f32[32768,1024]{1,0} multiply(%param_3.167, %broadcast.158)
+  %erf.51.3 = f32[32768,1024]{1,0} erf(%multiply.39.5)
+  %constant_17_1 = f32[] constant(1)
+  %broadcast.8.30 = f32[32768,1024]{1,0} broadcast(%constant_17_1), dimensions={}
+  %add.75.5 = f32[32768,1024]{1,0} add(%erf.51.3, %broadcast.8.30)
+  %param_2.319 = f32[32768,1024]{1,0} parameter(2)
+  %multiply.173.3 = f32[32768,1024]{1,0} multiply(%add.75.5, %param_2.319)
+  %constant_16_3 = f32[] constant(0.5)
+  %broadcast.7.81 = f32[32768,1024]{1,0} broadcast(%constant_16_3), dimensions={}
+  %multiply.174.3 = f32[32768,1024]{1,0} multiply(%multiply.173.3, %broadcast.7.81)
+  %param_1.677 = f32[32768,1024]{1,0} parameter(1)
+  %multiply.40.5 = f32[32768,1024]{1,0} multiply(%param_1.677, %broadcast.158)
+  %multiply.176.13 = f32[32768,1024]{1,0} multiply(%multiply.40.5, %multiply.40.5)
+  %negate.15.13 = f32[32768,1024]{1,0} negate(%multiply.176.13)
+  %exponential.15.11 = f32[32768,1024]{1,0} exponential(%negate.15.13)
+  %param_0.528 = f32[32768,1024]{1,0} parameter(0)
+  %multiply.177.9 = f32[32768,1024]{1,0} multiply(%exponential.15.11, %param_0.528)
+  %multiply.178.7 = f32[32768,1024]{1,0} multiply(%multiply.177.9, %broadcast.7.81)
+  %constant_14_1 = f32[] constant(1.12837923)
+  %broadcast.5.40 = f32[32768,1024]{1,0} broadcast(%constant_14_1), dimensions={}
+  %multiply.179.5 = f32[32768,1024]{1,0} multiply(%multiply.178.7, %broadcast.5.40)
+  %multiply.41.3 = f32[32768,1024]{1,0} multiply(%multiply.179.5, %broadcast.158)
+  ROOT %add.76.1 = f32[32768,1024]{1,0} add(%multiply.174.3, %multiply.41.3)
+}
+
+%fused_multiply (param_0.312: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.312 = f32[32768,1024]{1,0} parameter(0)
+  %constant_269 = f32[] constant(0.707106769)
+  %broadcast.162 = f32[32768,1024]{1,0} broadcast(%constant_269), dimensions={}
+  %multiply.38.5 = f32[32768,1024]{1,0} multiply(%param_0.312, %broadcast.162)
+  %erf.50.3 = f32[32768,1024]{1,0} erf(%multiply.38.5)
+  %constant_17_26 = f32[] constant(1)
+  %broadcast.8.32 = f32[32768,1024]{1,0} broadcast(%constant_17_26), dimensions={}
+  %add.74.3 = f32[32768,1024]{1,0} add(%erf.50.3, %broadcast.8.32)
+  ROOT %multiply.171.1 = f32[32768,1024]{1,0} multiply(%param_0.312, %add.74.3)
+}
+
+%fused_multiply.1 (param_0.319: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.319 = f32[32768,1024]{1,0} parameter(0)
+  %constant_260 = f32[] constant(0.707106769)
+  %broadcast.170 = f32[32768,1024]{1,0} broadcast(%constant_260), dimensions={}
+  %multiply.34.5 = f32[32768,1024]{1,0} multiply(%param_0.319, %broadcast.170)
+  %erf.48.3 = f32[32768,1024]{1,0} erf(%multiply.34.5)
+  %constant_17_24 = f32[] constant(1)
+  %broadcast.8.38 = f32[32768,1024]{1,0} broadcast(%constant_17_24), dimensions={}
+  %add.71.3 = f32[32768,1024]{1,0} add(%erf.48.3, %broadcast.8.38)
+  ROOT %multiply.162.1 = f32[32768,1024]{1,0} multiply(%param_0.319, %add.71.3)
+}
+
+%fused_multiply.2 (param_0.326: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.326 = f32[32768,1024]{1,0} parameter(0)
+  %constant_264 = f32[] constant(0.707106769)
+  %broadcast.178 = f32[32768,1024]{1,0} broadcast(%constant_264), dimensions={}
+  %multiply.30.5 = f32[32768,1024]{1,0} multiply(%param_0.326, %broadcast.178)
+  %erf.46.3 = f32[32768,1024]{1,0} erf(%multiply.30.5)
+  %constant_17_22 = f32[] constant(1)
+  %broadcast.8.44 = f32[32768,1024]{1,0} broadcast(%constant_17_22), dimensions={}
+  %add.68.3 = f32[32768,1024]{1,0} add(%erf.46.3, %broadcast.8.44)
+  ROOT %multiply.153.1 = f32[32768,1024]{1,0} multiply(%param_0.326, %add.68.3)
+}
+
+%fused_multiply.3 (param_0.328: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.328 = f32[32768,1024]{1,0} parameter(0)
+  %constant_255 = f32[] constant(0.707106769)
+  %broadcast.182 = f32[32768,1024]{1,0} broadcast(%constant_255), dimensions={}
+  %multiply.29.5 = f32[32768,1024]{1,0} multiply(%param_0.328, %broadcast.182)
+  %erf.45.3 = f32[32768,1024]{1,0} erf(%multiply.29.5)
+  %constant_17_21 = f32[] constant(1)
+  %broadcast.8.46 = f32[32768,1024]{1,0} broadcast(%constant_17_21), dimensions={}
+  %add.67.3 = f32[32768,1024]{1,0} add(%erf.45.3, %broadcast.8.46)
+  ROOT %multiply.151.1 = f32[32768,1024]{1,0} multiply(%param_0.328, %add.67.3)
+}
+
+%fused_multiply.4 (param_0.330: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.330 = f32[32768,1024]{1,0} parameter(0)
+  %constant_268 = f32[] constant(0.707106769)
+  %broadcast.186 = f32[32768,1024]{1,0} broadcast(%constant_268), dimensions={}
+  %multiply.28.5 = f32[32768,1024]{1,0} multiply(%param_0.330, %broadcast.186)
+  %erf.44.3 = f32[32768,1024]{1,0} erf(%multiply.28.5)
+  %constant_17_20 = f32[] constant(1)
+  %broadcast.8.48 = f32[32768,1024]{1,0} broadcast(%constant_17_20), dimensions={}
+  %add.66.3 = f32[32768,1024]{1,0} add(%erf.44.3, %broadcast.8.48)
+  ROOT %multiply.149.1 = f32[32768,1024]{1,0} multiply(%param_0.330, %add.66.3)
+}
+
+%fused_multiply.5 (param_0.337: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.337 = f32[32768,1024]{1,0} parameter(0)
+  %constant_271 = f32[] constant(0.707106769)
+  %broadcast.194 = f32[32768,1024]{1,0} broadcast(%constant_271), dimensions={}
+  %multiply.24.5 = f32[32768,1024]{1,0} multiply(%param_0.337, %broadcast.194)
+  %erf.42.3 = f32[32768,1024]{1,0} erf(%multiply.24.5)
+  %constant_17_18 = f32[] constant(1)
+  %broadcast.8.54 = f32[32768,1024]{1,0} broadcast(%constant_17_18), dimensions={}
+  %add.63.3 = f32[32768,1024]{1,0} add(%erf.42.3, %broadcast.8.54)
+  ROOT %multiply.140.1 = f32[32768,1024]{1,0} multiply(%param_0.337, %add.63.3)
+}
+
+%fused_multiply.6 (param_0.344: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.344 = f32[32768,1024]{1,0} parameter(0)
+  %constant_267 = f32[] constant(0.707106769)
+  %broadcast.202 = f32[32768,1024]{1,0} broadcast(%constant_267), dimensions={}
+  %multiply.20.5 = f32[32768,1024]{1,0} multiply(%param_0.344, %broadcast.202)
+  %erf.40.3 = f32[32768,1024]{1,0} erf(%multiply.20.5)
+  %constant_17_16 = f32[] constant(1)
+  %broadcast.8.60 = f32[32768,1024]{1,0} broadcast(%constant_17_16), dimensions={}
+  %add.60.3 = f32[32768,1024]{1,0} add(%erf.40.3, %broadcast.8.60)
+  ROOT %multiply.131.1 = f32[32768,1024]{1,0} multiply(%param_0.344, %add.60.3)
+}
+
+%fused_multiply.7 (param_0.346: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.346 = f32[32768,1024]{1,0} parameter(0)
+  %constant_266 = f32[] constant(0.707106769)
+  %broadcast.206 = f32[32768,1024]{1,0} broadcast(%constant_266), dimensions={}
+  %multiply.19.5 = f32[32768,1024]{1,0} multiply(%param_0.346, %broadcast.206)
+  %erf.39.3 = f32[32768,1024]{1,0} erf(%multiply.19.5)
+  %constant_17_15 = f32[] constant(1)
+  %broadcast.8.62 = f32[32768,1024]{1,0} broadcast(%constant_17_15), dimensions={}
+  %add.59.3 = f32[32768,1024]{1,0} add(%erf.39.3, %broadcast.8.62)
+  ROOT %multiply.129.1 = f32[32768,1024]{1,0} multiply(%param_0.346, %add.59.3)
+}
+
+%fused_multiply.8 (param_0.353: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.353 = f32[32768,1024]{1,0} parameter(0)
+  %constant_262 = f32[] constant(0.707106769)
+  %broadcast.214 = f32[32768,1024]{1,0} broadcast(%constant_262), dimensions={}
+  %multiply.15.5 = f32[32768,1024]{1,0} multiply(%param_0.353, %broadcast.214)
+  %erf.37.3 = f32[32768,1024]{1,0} erf(%multiply.15.5)
+  %constant_17_13 = f32[] constant(1)
+  %broadcast.8.68 = f32[32768,1024]{1,0} broadcast(%constant_17_13), dimensions={}
+  %add.56.3 = f32[32768,1024]{1,0} add(%erf.37.3, %broadcast.8.68)
+  ROOT %multiply.120.1 = f32[32768,1024]{1,0} multiply(%param_0.353, %add.56.3)
+}
+
+%fused_multiply.9 (param_0.360: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.360 = f32[32768,1024]{1,0} parameter(0)
+  %constant_258 = f32[] constant(0.707106769)
+  %broadcast.222 = f32[32768,1024]{1,0} broadcast(%constant_258), dimensions={}
+  %multiply.11.5 = f32[32768,1024]{1,0} multiply(%param_0.360, %broadcast.222)
+  %erf.35.3 = f32[32768,1024]{1,0} erf(%multiply.11.5)
+  %constant_17_11 = f32[] constant(1)
+  %broadcast.8.74 = f32[32768,1024]{1,0} broadcast(%constant_17_11), dimensions={}
+  %add.53.3 = f32[32768,1024]{1,0} add(%erf.35.3, %broadcast.8.74)
+  ROOT %multiply.111.1 = f32[32768,1024]{1,0} multiply(%param_0.360, %add.53.3)
+}
+
+%fused_multiply.10 (param_0.367: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.367 = f32[32768,1024]{1,0} parameter(0)
+  %constant_253 = f32[] constant(0.707106769)
+  %broadcast.232 = f32[32768,1024]{1,0} broadcast(%constant_253), dimensions={}
+  %multiply.6.5 = f32[32768,1024]{1,0} multiply(%param_0.367, %broadcast.232)
+  %erf.32.3 = f32[32768,1024]{1,0} erf(%multiply.6.5)
+  %constant_17_8 = f32[] constant(1)
+  %broadcast.8.82 = f32[32768,1024]{1,0} broadcast(%constant_17_8), dimensions={}
+  %add.49.3 = f32[32768,1024]{1,0} add(%erf.32.3, %broadcast.8.82)
+  ROOT %multiply.102.1 = f32[32768,1024]{1,0} multiply(%param_0.367, %add.49.3)
+}
+
+%fused_multiply.11 (param_0.369: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.369 = f32[32768,1024]{1,0} parameter(0)
+  %constant_252 = f32[] constant(0.707106769)
+  %broadcast.236 = f32[32768,1024]{1,0} broadcast(%constant_252), dimensions={}
+  %multiply.5.5 = f32[32768,1024]{1,0} multiply(%param_0.369, %broadcast.236)
+  %erf.31.3 = f32[32768,1024]{1,0} erf(%multiply.5.5)
+  %constant_17_7 = f32[] constant(1)
+  %broadcast.8.84 = f32[32768,1024]{1,0} broadcast(%constant_17_7), dimensions={}
+  %add.48.3 = f32[32768,1024]{1,0} add(%erf.31.3, %broadcast.8.84)
+  ROOT %multiply.100.1 = f32[32768,1024]{1,0} multiply(%param_0.369, %add.48.3)
+}
+
+%fused_multiply.12 (param_0.371: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.371 = f32[32768,1024]{1,0} parameter(0)
+  %constant_251 = f32[] constant(0.707106769)
+  %broadcast.240 = f32[32768,1024]{1,0} broadcast(%constant_251), dimensions={}
+  %multiply.4.5 = f32[32768,1024]{1,0} multiply(%param_0.371, %broadcast.240)
+  %erf.30.3 = f32[32768,1024]{1,0} erf(%multiply.4.5)
+  %constant_17_6 = f32[] constant(1)
+  %broadcast.8.86 = f32[32768,1024]{1,0} broadcast(%constant_17_6), dimensions={}
+  %add.47.3 = f32[32768,1024]{1,0} add(%erf.30.3, %broadcast.8.86)
+  ROOT %multiply.98.1 = f32[32768,1024]{1,0} multiply(%param_0.371, %add.47.3)
+}
+
+%fused_multiply.13 (param_0.373: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.373 = f32[32768,1024]{1,0} parameter(0)
+  %constant_250 = f32[] constant(0.707106769)
+  %broadcast.244 = f32[32768,1024]{1,0} broadcast(%constant_250), dimensions={}
+  %multiply.3.5 = f32[32768,1024]{1,0} multiply(%param_0.373, %broadcast.244)
+  %erf.29.3 = f32[32768,1024]{1,0} erf(%multiply.3.5)
+  %constant_17_5 = f32[] constant(1)
+  %broadcast.8.88 = f32[32768,1024]{1,0} broadcast(%constant_17_5), dimensions={}
+  %add.46.3 = f32[32768,1024]{1,0} add(%erf.29.3, %broadcast.8.88)
+  ROOT %multiply.96.1 = f32[32768,1024]{1,0} multiply(%param_0.373, %add.46.3)
+}
+
+%fused_multiply.14 (param_0.375: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.375 = f32[32768,1024]{1,0} parameter(0)
+  %constant_249 = f32[] constant(0.707106769)
+  %broadcast.248 = f32[32768,1024]{1,0} broadcast(%constant_249), dimensions={}
+  %multiply.2.5 = f32[32768,1024]{1,0} multiply(%param_0.375, %broadcast.248)
+  %erf.28.3 = f32[32768,1024]{1,0} erf(%multiply.2.5)
+  %constant_17_4 = f32[] constant(1)
+  %broadcast.8.90 = f32[32768,1024]{1,0} broadcast(%constant_17_4), dimensions={}
+  %add.45.3 = f32[32768,1024]{1,0} add(%erf.28.3, %broadcast.8.90)
+  ROOT %multiply.94.1 = f32[32768,1024]{1,0} multiply(%param_0.375, %add.45.3)
+}
+
+%fused_multiply.15 (param_0.377: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.377 = f32[32768,1024]{1,0} parameter(0)
+  %constant_248 = f32[] constant(0.707106769)
+  %broadcast.252 = f32[32768,1024]{1,0} broadcast(%constant_248), dimensions={}
+  %multiply.1.5 = f32[32768,1024]{1,0} multiply(%param_0.377, %broadcast.252)
+  %erf.27.3 = f32[32768,1024]{1,0} erf(%multiply.1.5)
+  %constant_17_3 = f32[] constant(1)
+  %broadcast.8.92 = f32[32768,1024]{1,0} broadcast(%constant_17_3), dimensions={}
+  %add.44.3 = f32[32768,1024]{1,0} add(%erf.27.3, %broadcast.8.92)
+  ROOT %multiply.92.1 = f32[32768,1024]{1,0} multiply(%param_0.377, %add.44.3)
+}
+
+%fused_multiply.16 (param_0.379: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.379 = f32[32768,1024]{1,0} parameter(0)
+  %constant_247 = f32[] constant(0.707106769)
+  %broadcast.256 = f32[32768,1024]{1,0} broadcast(%constant_247), dimensions={}
+  %multiply.64 = f32[32768,1024]{1,0} multiply(%param_0.379, %broadcast.256)
+  %erf.26.3 = f32[32768,1024]{1,0} erf(%multiply.64)
+  %constant_17_2 = f32[] constant(1)
+  %broadcast.8.94 = f32[32768,1024]{1,0} broadcast(%constant_17_2), dimensions={}
+  %add.43.3 = f32[32768,1024]{1,0} add(%erf.26.3, %broadcast.8.94)
+  ROOT %multiply.90.1 = f32[32768,1024]{1,0} multiply(%param_0.379, %add.43.3)
+}
+
+%dot.8.reduce_sub_computation (lhs.7: f32[], rhs.7: f32[]) -> f32[] {
+  %lhs.7 = f32[] parameter(0)
+  %rhs.7 = f32[] parameter(1)
+  ROOT %add.7.0 = f32[] add(%lhs.7, %rhs.7)
+}
+
+%fused_add.8 (param_0.519: f32[1024,1024], param_1.660: f32[1024,1024], param_2.310: f32[1024,1024], param_3.158: f32[1024,1024], param_4.132: f32[1024,1024], param_5.100: f32[1024,1024], param_6.57: f32[1024,1024], param_7.43: f32[4,1024,1024]) -> f32[8,1024,1024] {
+  %param_0.519 = f32[1024,1024]{0,1} parameter(0)
+  %bitcast.8.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_0.519)
+  %constant_27_2 = f32[] constant(0)
+  %pad.11 = f32[8,1024,1024]{2,1,0} pad(%bitcast.8.3, %constant_27_2), padding=7_0x0_0x0_0
+  %param_1.660 = f32[1024,1024]{0,1} parameter(1)
+  %bitcast.9.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_1.660)
+  %pad.1.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.9.3, %constant_27_2), padding=6_1x0_0x0_0
+  %param_2.310 = f32[1024,1024]{0,1} parameter(2)
+  %bitcast.10.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_2.310)
+  %pad.2.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.10.3, %constant_27_2), padding=5_2x0_0x0_0
+  %param_3.158 = f32[1024,1024]{0,1} parameter(3)
+  %bitcast.11.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_3.158)
+  %pad.3.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.11.3, %constant_27_2), padding=4_3x0_0x0_0
+  %param_4.132 = f32[1024,1024]{0,1} parameter(4)
+  %bitcast.13.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_4.132)
+  %pad.4.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.13.3, %constant_27_2), padding=3_4x0_0x0_0
+  %param_5.100 = f32[1024,1024]{0,1} parameter(5)
+  %bitcast.14.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_5.100)
+  %pad.5.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.14.3, %constant_27_2), padding=2_5x0_0x0_0
+  %param_6.57 = f32[1024,1024]{0,1} parameter(6)
+  %bitcast.15.3 = f32[1,1024,1024]{2,1,0} bitcast(%param_6.57)
+  %pad.6.3 = f32[8,1024,1024]{2,1,0} pad(%bitcast.15.3, %constant_27_2), padding=1_6x0_0x0_0
+  %param_7.43 = f32[4,1024,1024]{2,1,0} parameter(7)
+  %reduce.8.1 = f32[1024,1024]{1,0} reduce(%param_7.43, %constant_27_2), dimensions={0}, to_apply=%dot.8.reduce_sub_computation
+  %bitcast.16.15 = f32[1,1024,1024]{2,1,0} bitcast(%reduce.8.1)
+  %pad.7.15 = f32[8,1024,1024]{2,1,0} pad(%bitcast.16.15, %constant_27_2), padding=0_7x0_0x0_0
+  %add.77.13 = f32[8,1024,1024]{2,1,0} add(%pad.6.3, %pad.7.15)
+  %add.78.11 = f32[8,1024,1024]{2,1,0} add(%pad.5.3, %add.77.13)
+  %add.79.9 = f32[8,1024,1024]{2,1,0} add(%pad.4.3, %add.78.11)
+  %add.80.7 = f32[8,1024,1024]{2,1,0} add(%pad.3.3, %add.79.9)
+  %add.81.5 = f32[8,1024,1024]{2,1,0} add(%pad.2.3, %add.80.7)
+  %add.82.3 = f32[8,1024,1024]{2,1,0} add(%pad.1.3, %add.81.5)
+  ROOT %add.83.1 = f32[8,1024,1024]{2,1,0} add(%pad.11, %add.82.3)
+}
+
+%fused_reduce.1 (param_0.518: f32[4096]) -> f32[] {
+  %param_0.518 = f32[4096]{0} parameter(0)
+  %constant_27_1 = f32[] constant(0)
+  ROOT %reduce.1.1 = f32[] reduce(%param_0.518, %constant_27_1), dimensions={0}, to_apply=%region_0.1
+}
+
+%dot.2.reduce_sub_computation (lhs.1: f32[], rhs.1: f32[]) -> f32[] {
+  %lhs.1 = f32[] parameter(0)
+  %rhs.1 = f32[] parameter(1)
+  ROOT %add.1.0 = f32[] add(%lhs.1, %rhs.1)
+}
+
+%fused_reduce.2 (param_0.521: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.521 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_4 = f32[] constant(0)
+  ROOT %reduce.2.1 = f32[1024,1024]{0,1} reduce(%param_0.521, %constant_27_4), dimensions={0}, to_apply=%dot.2.reduce_sub_computation
+}
+
+%dot.7.reduce_sub_computation (lhs.6: f32[], rhs.6: f32[]) -> f32[] {
+  %lhs.6 = f32[] parameter(0)
+  %rhs.6 = f32[] parameter(1)
+  ROOT %add.6.0 = f32[] add(%lhs.6, %rhs.6)
+}
+
+%fused_reduce.3 (param_0.522: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.522 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_5 = f32[] constant(0)
+  ROOT %reduce.7.1 = f32[1024,1024]{0,1} reduce(%param_0.522, %constant_27_5), dimensions={0}, to_apply=%dot.7.reduce_sub_computation
+}
+
+%dot.6.reduce_sub_computation (lhs.5: f32[], rhs.5: f32[]) -> f32[] {
+  %lhs.5 = f32[] parameter(0)
+  %rhs.5 = f32[] parameter(1)
+  ROOT %add.5.0 = f32[] add(%lhs.5, %rhs.5)
+}
+
+%fused_reduce.4 (param_0.523: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.523 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_6 = f32[] constant(0)
+  ROOT %reduce.6.1 = f32[1024,1024]{0,1} reduce(%param_0.523, %constant_27_6), dimensions={0}, to_apply=%dot.6.reduce_sub_computation
+}
+
+%dot.5.reduce_sub_computation (lhs.4: f32[], rhs.4: f32[]) -> f32[] {
+  %lhs.4 = f32[] parameter(0)
+  %rhs.4 = f32[] parameter(1)
+  ROOT %add.4.0 = f32[] add(%lhs.4, %rhs.4)
+}
+
+%fused_reduce.5 (param_0.524: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.524 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_7 = f32[] constant(0)
+  ROOT %reduce.5.1 = f32[1024,1024]{0,1} reduce(%param_0.524, %constant_27_7), dimensions={0}, to_apply=%dot.5.reduce_sub_computation
+}
+
+%dot.4.reduce_sub_computation (lhs.3: f32[], rhs.3: f32[]) -> f32[] {
+  %lhs.3 = f32[] parameter(0)
+  %rhs.3 = f32[] parameter(1)
+  ROOT %add.3.0 = f32[] add(%lhs.3, %rhs.3)
+}
+
+%fused_reduce.6 (param_0.525: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.525 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_8 = f32[] constant(0)
+  ROOT %reduce.4.1 = f32[1024,1024]{0,1} reduce(%param_0.525, %constant_27_8), dimensions={0}, to_apply=%dot.4.reduce_sub_computation
+}
+
+%dot.3.reduce_sub_computation (lhs.2: f32[], rhs.2: f32[]) -> f32[] {
+  %lhs.2 = f32[] parameter(0)
+  %rhs.2 = f32[] parameter(1)
+  ROOT %add.2.0 = f32[] add(%lhs.2, %rhs.2)
+}
+
+%fused_reduce.7 (param_0.526: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.526 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_9 = f32[] constant(0)
+  ROOT %reduce.3.1 = f32[1024,1024]{0,1} reduce(%param_0.526, %constant_27_9), dimensions={0}, to_apply=%dot.3.reduce_sub_computation
+}
+
+%dot.1.reduce_sub_computation (lhs: f32[], rhs: f32[]) -> f32[] {
+  %lhs = f32[] parameter(0)
+  %rhs = f32[] parameter(1)
+  ROOT %add.8 = f32[] add(%lhs, %rhs)
+}
+
+%fused_reduce.8 (param_0.527: f32[4,1024,1024]) -> f32[1024,1024] {
+  %param_0.527 = f32[4,1024,1024]{2,1,0} parameter(0)
+  %constant_27_10 = f32[] constant(0)
+  ROOT %reduce.13 = f32[1024,1024]{0,1} reduce(%param_0.527, %constant_27_10), dimensions={0}, to_apply=%dot.1.reduce_sub_computation
+}
+
+%wrapped_multiply_computation (param_0.536: f32[32768,1024], param_1.685: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.536 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.685 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.115.1 = f32[32768,1024]{1,0} multiply(%param_0.536, %param_1.685)
+}
+
+%wrapped_slice_computation (param_0.537: f32[8,1024,1024]) -> f32[1,1024,1024] {
+  %param_0.537 = f32[8,1024,1024]{2,1,0} parameter(0)
+  ROOT %slice.13.1 = f32[1,1024,1024]{2,1,0} slice(%param_0.537), slice={[4:5], [0:1024], [0:1024]}
+}
+
+%wrapped_multiply_computation.1 (param_0.538: f32[32768,1024], param_1.686: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.538 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.686 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.124.1 = f32[32768,1024]{1,0} multiply(%param_0.538, %param_1.686)
+}
+
+%wrapped_multiply_computation.2 (param_0.539: f32[32768,1024], param_1.687: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.539 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.687 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.135.1 = f32[32768,1024]{1,0} multiply(%param_0.539, %param_1.687)
+}
+
+%wrapped_slice_computation.1 (param_0.540: f32[8,1024,1024]) -> f32[1,1024,1024] {
+  %param_0.540 = f32[8,1024,1024]{2,1,0} parameter(0)
+  ROOT %slice.10.1 = f32[1,1024,1024]{2,1,0} slice(%param_0.540), slice={[1:2], [0:1024], [0:1024]}
+}
+
+%wrapped_slice_computation.2 (param_0.541: f32[8,1024,1024]) -> f32[1,1024,1024] {
+  %param_0.541 = f32[8,1024,1024]{2,1,0} parameter(0)
+  ROOT %slice.11.1 = f32[1,1024,1024]{2,1,0} slice(%param_0.541), slice={[2:3], [0:1024], [0:1024]}
+}
+
+%wrapped_multiply_computation.3 (param_0.542: f32[32768,1024], param_1.688: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.542 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.688 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.144.1 = f32[32768,1024]{1,0} multiply(%param_0.542, %param_1.688)
+}
+
+%wrapped_slice_computation.3 (param_0.543: f32[8,1024,1024]) -> f32[1,1024,1024] {
+  %param_0.543 = f32[8,1024,1024]{2,1,0} parameter(0)
+  ROOT %slice.17.1 = f32[1,1024,1024]{2,1,0} slice(%param_0.543), slice={[0:1], [0:1024], [0:1024]}
+}
+
+%wrapped_multiply_computation.4 (param_0.544: f32[32768,1024], param_1.689: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.544 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.689 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.157.1 = f32[32768,1024]{1,0} multiply(%param_0.544, %param_1.689)
+}
+
+%wrapped_multiply_computation.5 (param_0.545: f32[32768,1024], param_1.690: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.545 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.690 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.166.1 = f32[32768,1024]{1,0} multiply(%param_0.545, %param_1.690)
+}
+
+%wrapped_multiply_computation.6 (param_0.546: f32[32768,1024], param_1.691: f32[32768,1024]) -> f32[32768,1024] {
+  %param_0.546 = f32[32768,1024]{1,0} parameter(0)
+  %param_1.691 = f32[32768,1024]{1,0} parameter(1)
+  ROOT %multiply.175.1 = f32[32768,1024]{1,0} multiply(%param_0.546, %param_1.691)
+}
+
+ENTRY %main.2 (Arg_0.3: u8[8], Arg_1.3: f32[8,1024,1024], Arg_2.1: f32[32768,1024]) -> (f32[], f32[8,1024,1024]) {
+  %Arg_0.3 = u8[8]{0} parameter(0)
+  %Arg_2.1 = f32[32768,1024]{1,0} parameter(2)
+  %Arg_1.3 = f32[8,1024,1024]{2,1,0} parameter(1)
+  %gemm_fusion_dot.27 = f32[32768,1024]{1,0} fusion(%Arg_2.1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.27_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.16 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.27), kind=kLoop, calls=%fused_multiply.16
+  %gemm_fusion_dot.28 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.16, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.28_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.15 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.28), kind=kLoop, calls=%fused_multiply.15
+  %gemm_fusion_dot.29 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.15, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.29_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.14 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.29), kind=kLoop, calls=%fused_multiply.14
+  %gemm_fusion_dot.30 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.14, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.30_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.13 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.30), kind=kLoop, calls=%fused_multiply.13
+  %gemm_fusion_dot.31 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.13, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.31_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.12 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.31), kind=kLoop, calls=%fused_multiply.12
+  %gemm_fusion_dot.32 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.12, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.32_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.11 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.32), kind=kLoop, calls=%fused_multiply.11
+  %gemm_fusion_dot.33 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.11, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.33_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.10 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.33), kind=kLoop, calls=%fused_multiply.10
+  %gemm_fusion_dot.34 = f32[32768,1024]{1,0} fusion(%loop_multiply_fusion.10, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.34_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion = f32[4096]{0} fusion(%gemm_fusion_dot.34), kind=kInput, calls=%fused_reduce
+  %input_reduce_fusion.1 = f32[] fusion(%input_reduce_fusion), kind=kInput, calls=%fused_reduce.1
+  %tuple.37.0 = (f32[], f32[32768,1024]{1,0}) tuple(%input_reduce_fusion.1, %gemm_fusion_dot.34)
+  %opt-barrier.38.0 = (f32[], f32[32768,1024]{1,0}) opt-barrier(%tuple.37.0)
+  %tuple.38.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.34, %opt-barrier.38.0#1)
+  %opt-barrier.39.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.38.0)
+  %opt-barrier.36.0 = f32[32768,1024]{1,0} opt-barrier(%gemm_fusion_dot.34)
+  %tuple.36.0 = (f32[], f32[32768,1024]{1,0}) tuple(%input_reduce_fusion.1, %opt-barrier.36.0)
+  %opt-barrier.37.0 = (f32[], f32[32768,1024]{1,0}) opt-barrier(%tuple.36.0)
+  %loop_add_fusion.3 = f32[32768,1024]{1,0} fusion(%opt-barrier.39.0#1, %opt-barrier.39.0#0, %opt-barrier.37.0#1), kind=kLoop, calls=%fused_add.3
+  %tuple.39.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.33, %loop_add_fusion.3)
+  %opt-barrier.40.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.39.0)
+  %bitcast.74.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.40.0#1)
+  %loop_multiply_fusion.9 = f32[32768,1024]{1,0} fusion(%opt-barrier.40.0#0), kind=kLoop, calls=%fused_multiply.9
+  %bitcast.75.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.9)
+  %gemm_fusion_dot.1 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.74.0, %bitcast.75.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.1_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.6 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.1), kind=kLoop, calls=%fused_reduce.8
+  %tuple.40.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.6, %loop_add_fusion.3)
+  %opt-barrier.41.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.40.0)
+  %gemm_fusion_dot.36 = f32[32768,1024]{1,0} fusion(%opt-barrier.41.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.36_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_multiply = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.33, %gemm_fusion_dot.36), kind=kLoop, calls=%wrapped_multiply_computation
+  %tuple.42.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.33, %wrapped_multiply)
+  %opt-barrier.43.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.42.0)
+  %tuple.41.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.33, %gemm_fusion_dot.36)
+  %opt-barrier.42.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.41.0)
+  %loop_add_fusion.1 = f32[32768,1024]{1,0} fusion(%opt-barrier.43.0#1, %opt-barrier.43.0#0, %opt-barrier.42.0#1, %opt-barrier.42.0#0), kind=kLoop, calls=%fused_add.1
+  %tuple.43.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.32, %loop_add_fusion.1)
+  %opt-barrier.44.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.43.0)
+  %bitcast.77.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.44.0#1)
+  %loop_multiply_fusion.8 = f32[32768,1024]{1,0} fusion(%opt-barrier.44.0#0), kind=kLoop, calls=%fused_multiply.8
+  %bitcast.78.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.8)
+  %gemm_fusion_dot.2 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.77.0, %bitcast.78.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.2_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.2), kind=kLoop, calls=%fused_reduce.2
+  %wrapped_slice = f32[1,1024,1024]{2,1,0} fusion(%Arg_1.3), kind=kLoop, calls=%wrapped_slice_computation
+  %bitcast.4.0 = f32[1024,1024]{1,0} bitcast(%wrapped_slice)
+  %tuple.44.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion, %loop_add_fusion.1)
+  %opt-barrier.45.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.44.0)
+  %gemm_fusion_dot.38 = f32[32768,1024]{1,0} fusion(%opt-barrier.45.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.38_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_multiply.1 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.32, %gemm_fusion_dot.38), kind=kLoop, calls=%wrapped_multiply_computation.1
+  %tuple.46.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.32, %wrapped_multiply.1)
+  %opt-barrier.47.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.46.0)
+  %tuple.45.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.32, %gemm_fusion_dot.38)
+  %opt-barrier.46.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.45.0)
+  %loop_add_fusion = f32[32768,1024]{1,0} fusion(%opt-barrier.47.0#1, %opt-barrier.47.0#0, %opt-barrier.46.0#1, %opt-barrier.46.0#0), kind=kLoop, calls=%fused_add
+  %tuple.47.0 = (f32[32768,1024]{1,0}, f32[1024,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.30, %bitcast.4.0, %loop_add_fusion)
+  %opt-barrier.48.0 = (f32[32768,1024]{1,0}, f32[1024,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.47.0)
+  %bitcast.80.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.48.0#2)
+  %loop_multiply_fusion.7 = f32[32768,1024]{1,0} fusion(%opt-barrier.48.0#0), kind=kLoop, calls=%fused_multiply.7
+  %gemm_fusion_dot.39 = f32[32768,1024]{1,0} fusion(%opt-barrier.48.0#1, %loop_multiply_fusion.7), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.39_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.6 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.39), kind=kLoop, calls=%fused_multiply.6
+  %bitcast.81.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.6)
+  %gemm_fusion_dot.3 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.80.0, %bitcast.81.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.3_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.5 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.3), kind=kLoop, calls=%fused_reduce.7
+  %tuple.48.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.5, %loop_add_fusion)
+  %opt-barrier.49.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.48.0)
+  %gemm_fusion_dot.41 = f32[32768,1024]{1,0} fusion(%opt-barrier.49.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.41_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %tuple.49.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.39, %gemm_fusion_dot.41)
+  %opt-barrier.50.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.49.0)
+  %wrapped_multiply.2 = f32[32768,1024]{1,0} fusion(%opt-barrier.50.0#0, %opt-barrier.50.0#1), kind=kLoop, calls=%wrapped_multiply_computation.2
+  %tuple.51.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.39, %wrapped_multiply.2)
+  %opt-barrier.52.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.51.0)
+  %loop_add_fusion.4 = f32[32768,1024]{1,0} fusion(%opt-barrier.52.0#1, %opt-barrier.52.0#0, %opt-barrier.50.0#1, %opt-barrier.50.0#0), kind=kLoop, calls=%fused_add.4
+  %tuple.52.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.30, %loop_add_fusion.4)
+  %opt-barrier.53.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.52.0)
+  %bitcast.83.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.53.0#1)
+  %loop_multiply_fusion.5 = f32[32768,1024]{1,0} fusion(%opt-barrier.53.0#0), kind=kLoop, calls=%fused_multiply.5
+  %bitcast.84.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.5)
+  %gemm_fusion_dot.4 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.83.0, %bitcast.84.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.4_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.4 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.4), kind=kLoop, calls=%fused_reduce.6
+  %wrapped_slice.1 = f32[1,1024,1024]{2,1,0} fusion(%Arg_1.3), kind=kLoop, calls=%wrapped_slice_computation.1
+  %bitcast.1.0 = f32[1024,1024]{1,0} bitcast(%wrapped_slice.1)
+  %wrapped_slice.2 = f32[1,1024,1024]{2,1,0} fusion(%Arg_1.3), kind=kLoop, calls=%wrapped_slice_computation.2
+  %bitcast.2.0 = f32[1024,1024]{1,0} bitcast(%wrapped_slice.2)
+  %tuple.53.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.4, %loop_add_fusion.4)
+  %opt-barrier.54.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.53.0)
+  %gemm_fusion_dot.43 = f32[32768,1024]{1,0} fusion(%opt-barrier.54.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.43_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_multiply.3 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.30, %gemm_fusion_dot.43), kind=kLoop, calls=%wrapped_multiply_computation.3
+  %tuple.55.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.30, %wrapped_multiply.3)
+  %opt-barrier.56.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.55.0)
+  %tuple.54.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.30, %gemm_fusion_dot.43)
+  %opt-barrier.55.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.54.0)
+  %loop_add_fusion.6 = f32[32768,1024]{1,0} fusion(%opt-barrier.56.0#1, %opt-barrier.56.0#0, %opt-barrier.55.0#1, %opt-barrier.55.0#0), kind=kLoop, calls=%fused_add.6
+  %tuple.56.0 = (f32[32768,1024]{1,0}, f32[8,1024,1024]{2,1,0}, f32[1024,1024]{1,0}, f32[1024,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%Arg_2.1, %Arg_1.3, %bitcast.1.0, %bitcast.2.0, %loop_add_fusion.6)
+  %opt-barrier.57.0 = (f32[32768,1024]{1,0}, f32[8,1024,1024]{2,1,0}, f32[1024,1024]{1,0}, f32[1024,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.56.0)
+  %bitcast.87.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.57.0#4)
+  %wrapped_slice.3 = f32[1,1024,1024]{2,1,0} fusion(%opt-barrier.57.0#1), kind=kLoop, calls=%wrapped_slice_computation.3
+  %bitcast.86.0 = f32[1024,1024]{1,0} bitcast(%wrapped_slice.3)
+  %gemm_fusion_dot.44 = f32[32768,1024]{1,0} fusion(%opt-barrier.57.0#0, %bitcast.86.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.44_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.4 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.44), kind=kLoop, calls=%fused_multiply.4
+  %gemm_fusion_dot.45 = f32[32768,1024]{1,0} fusion(%opt-barrier.57.0#2, %loop_multiply_fusion.4), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.45_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.3 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.45), kind=kLoop, calls=%fused_multiply.3
+  %gemm_fusion_dot.46 = f32[32768,1024]{1,0} fusion(%opt-barrier.57.0#3, %loop_multiply_fusion.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.46_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["64","32"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.2 = f32[32768,1024]{1,0} fusion(%gemm_fusion_dot.46), kind=kLoop, calls=%fused_multiply.2
+  %bitcast.88.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.2)
+  %gemm_fusion_dot.5 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.87.0, %bitcast.88.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.5_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.3 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.5), kind=kLoop, calls=%fused_reduce.5
+  %tuple.57.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.3, %loop_add_fusion.6)
+  %opt-barrier.58.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.57.0)
+  %gemm_fusion_dot.48 = f32[32768,1024]{1,0} fusion(%opt-barrier.58.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.48_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %tuple.58.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.46, %gemm_fusion_dot.48)
+  %opt-barrier.59.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.58.0)
+  %wrapped_multiply.4 = f32[32768,1024]{1,0} fusion(%opt-barrier.59.0#0, %opt-barrier.59.0#1), kind=kLoop, calls=%wrapped_multiply_computation.4
+  %tuple.60.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.46, %wrapped_multiply.4)
+  %opt-barrier.61.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.60.0)
+  %loop_add_fusion.2 = f32[32768,1024]{1,0} fusion(%opt-barrier.61.0#1, %opt-barrier.61.0#0, %opt-barrier.59.0#1, %opt-barrier.59.0#0), kind=kLoop, calls=%fused_add.2
+  %tuple.61.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.45, %loop_add_fusion.2)
+  %opt-barrier.62.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.61.0)
+  %bitcast.90.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.62.0#1)
+  %loop_multiply_fusion.1 = f32[32768,1024]{1,0} fusion(%opt-barrier.62.0#0), kind=kLoop, calls=%fused_multiply.1
+  %bitcast.91.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion.1)
+  %gemm_fusion_dot.6 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.90.0, %bitcast.91.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.6_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.2 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.6), kind=kLoop, calls=%fused_reduce.4
+  %tuple.62.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.2, %loop_add_fusion.2)
+  %opt-barrier.63.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.62.0)
+  %gemm_fusion_dot.50 = f32[32768,1024]{1,0} fusion(%opt-barrier.63.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.50_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %tuple.63.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.45, %gemm_fusion_dot.50)
+  %opt-barrier.64.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.63.0)
+  %wrapped_multiply.5 = f32[32768,1024]{1,0} fusion(%opt-barrier.64.0#0, %opt-barrier.64.0#1), kind=kLoop, calls=%wrapped_multiply_computation.5
+  %tuple.65.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.45, %wrapped_multiply.5)
+  %opt-barrier.66.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.65.0)
+  %loop_add_fusion.5 = f32[32768,1024]{1,0} fusion(%opt-barrier.66.0#1, %opt-barrier.66.0#0, %opt-barrier.64.0#1, %opt-barrier.64.0#0), kind=kLoop, calls=%fused_add.5
+  %tuple.66.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.44, %loop_add_fusion.5)
+  %opt-barrier.67.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.66.0)
+  %bitcast.93.0 = f32[4,8192,1024]{2,1,0} bitcast(%opt-barrier.67.0#1)
+  %loop_multiply_fusion = f32[32768,1024]{1,0} fusion(%opt-barrier.67.0#0), kind=kLoop, calls=%fused_multiply
+  %bitcast.94.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_multiply_fusion)
+  %gemm_fusion_dot.7 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.93.0, %bitcast.94.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.7_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","8","16"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_reduce_fusion.1 = f32[1024,1024]{0,1} fusion(%gemm_fusion_dot.7), kind=kLoop, calls=%fused_reduce.3
+  %bitcast.96.0 = f32[4,8192,1024]{2,1,0} bitcast(%Arg_2.1)
+  %tuple.67.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) tuple(%loop_reduce_fusion.1, %loop_add_fusion.5)
+  %opt-barrier.68.0 = (f32[1024,1024]{0,1}, f32[32768,1024]{1,0}) opt-barrier(%tuple.67.0)
+  %gemm_fusion_dot.52 = f32[32768,1024]{1,0} fusion(%opt-barrier.68.0#1, %Arg_1.3), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.52_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["32","64"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %tuple.68.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.44, %gemm_fusion_dot.52)
+  %opt-barrier.69.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.68.0)
+  %wrapped_multiply.6 = f32[32768,1024]{1,0} fusion(%opt-barrier.69.0#0, %opt-barrier.69.0#1), kind=kLoop, calls=%wrapped_multiply_computation.6
+  %tuple.70.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) tuple(%gemm_fusion_dot.44, %wrapped_multiply.6)
+  %opt-barrier.71.0 = (f32[32768,1024]{1,0}, f32[32768,1024]{1,0}) opt-barrier(%tuple.70.0)
+  %loop_add_fusion.7 = f32[32768,1024]{1,0} fusion(%opt-barrier.71.0#1, %opt-barrier.71.0#0, %opt-barrier.69.0#1, %opt-barrier.69.0#0), kind=kLoop, calls=%fused_add.7
+  %bitcast.97.0 = f32[4,8192,1024]{2,1,0} bitcast(%loop_add_fusion.7)
+  %gemm_fusion_dot.8 = f32[4,1024,1024]{2,1,0} fusion(%bitcast.96.0, %bitcast.97.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.8_computation, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_add_fusion.8 = f32[8,1024,1024]{2,1,0} fusion(%loop_reduce_fusion.6, %loop_reduce_fusion, %loop_reduce_fusion.5, %loop_reduce_fusion.4, %loop_reduce_fusion.3, /*index=5*/%loop_reduce_fusion.2, %loop_reduce_fusion.1, %gemm_fusion_dot.8), kind=kLoop, calls=%fused_add.8
+  ROOT %tuple.71.0 = (f32[], f32[8,1024,1024]{2,1,0}) tuple(%input_reduce_fusion.1, %loop_add_fusion.8)
+}
+
