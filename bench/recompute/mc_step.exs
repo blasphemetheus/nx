@@ -53,6 +53,19 @@ IO.puts("default plan: #{mb.(bytes.(recompute: []))} MB, #{ms.(recompute: [])} m
 candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
 IO.puts("search: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")
 
+# With MORE set: the plans of the starts of the search as they are, and the
+# search with the other rule for what a budget drops.
+if System.get_env("MORE") do
+  for {label, plan} <- [{"price 0.003", [recompute_price: 0.003]}, {"price 0.003, whole recomputations", [recompute_price: 0.003, whole_recomputations: true]}] do
+    IO.puts("#{label}, not searched: #{mb.(bytes.(recompute: plan))} MB, #{ms.(recompute: plan)} ms")
+  end
+
+  starts = for start <- [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]], do: start ++ [drops: :at_peak]
+  {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [params, x], client: client, starts: starts) end)
+  candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
+  IO.puts("search, drops at the peak: #{mb.(found.memory)} MB, #{ms.(recompute: found.options)} ms, found in #{div(us, 1000)} ms for #{candidates} candidates")
+end
+
 # The weights after one step, against those of the plain step.
 {_loss, plain} = EXLA.jit(step, client: client).(params, x)
 {_loss, planned} = EXLA.jit(step, client: client, recompute: found.options).(params, x)

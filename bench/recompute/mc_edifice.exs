@@ -92,7 +92,20 @@ report = fn label, options ->
 end
 
 report.("default plan", recompute: [])
+report.("price 0.003, not searched", recompute: [recompute_price: 0.003])
+
+if System.get_env("NO_SEARCH"), do: System.halt(0)
+
 {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [data, state], client: client) end)
 candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
 IO.puts("search took #{div(us, 1000)} ms for #{candidates} candidates over #{length(found.searches)} gradients")
 report.("search", recompute: found.options)
+
+# With MORE set: the search with the other rule for what a budget drops.
+if System.get_env("MORE") do
+  starts = for start <- [[], [recompute_price: 0.003], [recompute_price: 0.003, whole_recomputations: true]], do: start ++ [drops: :at_peak]
+  {us, found} = :timer.tc(fn -> EXLA.Defn.Recompute.search(step, [data, state], client: client, starts: starts) end)
+  candidates = found.searches |> Enum.map(&length(&1.measured)) |> Enum.sum()
+  IO.puts("search, drops at the peak, took #{div(us, 1000)} ms for #{candidates} candidates")
+  report.("search, drops at the peak", recompute: found.options)
+end

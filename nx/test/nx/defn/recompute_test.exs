@@ -290,16 +290,26 @@ defmodule Nx.Defn.RecomputeTest do
     end
 
     # A dot computed again is held while the gradient needs it, next to the
-    # dots of the gradient itself, so dropping a second one of four does not
-    # lower the estimate.
+    # dots of the gradient itself, so the estimate stops falling while dots
+    # are still kept.
     test "stops when no single drop lowers the estimate", %{value: value, grads: grads} do
       plan = Recompute.plan(value, grads)
       smallest = Recompute.plan(value, grads, memory_budget: 0)
 
       assert smallest.estimated_peak < plan.estimated_peak
       assert smallest.estimated_peak > 0
-      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 3
+      assert Enum.count(smallest.keep, &(&1.data.op == :dot)) == 2
       assert Recompute.plan(value, grads, memory_budget: 1).keep == smallest.keep
+    end
+
+    # Trying every kept result at each drop ends on the same estimate, with
+    # one more dot kept.
+    test "drops: :best tries every kept result", %{value: value, grads: grads} do
+      smallest = Recompute.plan(value, grads, memory_budget: 0)
+      best = Recompute.plan(value, grads, memory_budget: 0, drops: :best)
+
+      assert Enum.count(best.keep, &(&1.data.op == :dot)) == 3
+      assert best.estimated_peak == smallest.estimated_peak
     end
 
     # The first layers are dropped first, which the gradient then computes
@@ -454,7 +464,8 @@ defmodule Nx.Defn.RecomputeTest do
         found = Recompute.search(value, grads, measure: fn _ -> 50 end, memory_budget: budget)
         assert found.time == nil
 
-        for {options, _estimate, _memory, _time} <- found.measured, options != [] do
+        # The plan of each start as it is has no budget and is measured too.
+        for {options, _estimate, _memory, _time} <- found.measured, options[:memory_budget] do
           assert options[:copies] == :auto
           assert options[:mark_value] != false and options[:mark_gradients] != false
         end

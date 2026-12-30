@@ -633,13 +633,24 @@ defmodule Nx.Defn.Recompute do
         end)
       end
 
-    # Without a budget, the plan with none of the options chosen here is a
-    # candidate too. The others are listed with a budget of their own, which
-    # makes copies another way, and none of them has to take less than it.
+    # Without a budget, the plan of each start with none of the options
+    # chosen here is a candidate too. The others are listed with a budget
+    # of their own, which makes copies another way, and none of them has to
+    # take less than it. On a scan written as many small steps the plan of
+    # a start with a price took the least memory and the least time, and
+    # no candidate with a budget came near it.
     measured =
-      if budget || Enum.any?(measured, &(elem(&1, 0) == opts)),
-        do: measured,
-        else: measured ++ [measure.({opts, plan(value, gradients, opts).estimated_peak})]
+      if budget do
+        measured
+      else
+        as_they_are =
+          for start <- Enum.uniq([[] | starts]),
+              options = opts ++ start,
+              not Enum.any?(measured, &(elem(&1, 0) == options)),
+              do: measure.({options, plan(value, gradients, options).estimated_peak})
+
+        measured ++ as_they_are
+      end
 
     least = measured |> Enum.map(&elem(&1, 2)) |> Enum.min()
 
@@ -877,7 +888,8 @@ defmodule Nx.Defn.Recompute do
 
         budget ->
           fixed = for {id, :keep} <- tags, into: %{}, do: {id, true}
-          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate)
+          drops = Keyword.get(opts, :drops, :at_peak)
+          within_budget(keep, estimated_peak(keep, estimate), budget, fixed, estimate, drops)
       end
 
     %{
@@ -964,38 +976,63 @@ defmodule Nx.Defn.Recompute do
           %{} -> :infinity
         end
 
-      {Map.fetch!(steps, id), last, bytes(node)}
+      {Map.fetch!(steps, id), last, bytes(node), id}
     end
   end
 
   # Drops kept results, one at a time, until the estimate fits the budget
-  # or no single drop lowers it. It drops the one that lowers the estimate
-  # most each time. Ties go to the cheapest to compute again, then to the
-  # one nearest the inputs.
+  # or no single drop lowers it. It looks only at the kept results held at
+  # the step the estimate peaks at, since no other drop can lower it, and
+  # drops the largest that lowers the estimate. Ties go to the cheapest to
+  # compute again, then to the one nearest the inputs.
+  #
+  # With `drops: :best` it tries every kept result each time and drops the
+  # one that lowers the estimate most. That is one estimate per kept result
+  # per drop, which did not finish in fifteen minutes on an unrolled
+  # recurrent network with 649 kept results, and it found the same plans on
+  # all but one of fifteen models.
   #
   # Returns the kept results and the estimates the search went through,
   # from the last to the first.
-  defp within_budget(keep, peak, budget, fixed, estimate),
-    do: within_budget(keep, peak, [peak], budget, fixed, estimate)
+  defp within_budget(keep, peak, budget, fixed, estimate, drops),
+    do: within_budget(keep, peak, [peak], budget, fixed, estimate, drops)
 
-  defp within_budget(keep, peak, stops, budget, _fixed, _estimate) when peak <= budget,
+  defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops) when peak <= budget,
     do: {keep, stops}
 
-  defp within_budget(keep, peak, stops, budget, fixed, estimate) do
+  defp within_budget(keep, peak, stops, budget, fixed, estimate, drops) do
+    droppable? = fn id ->
+      not is_map_key(fixed, id) and Map.fetch!(keep, id).data.op not in @scoped
+    end
+
     next =
-      for {id, node} <- keep,
-          not is_map_key(fixed, id),
-          node.data.op not in @scoped,
-          new_peak = estimated_peak(Map.delete(keep, id), estimate),
-          new_peak < peak do
-        {new_peak, work(node), Map.fetch!(estimate.depths, id), id}
+      case drops do
+        :best ->
+          for {id, node} <- keep,
+              droppable?.(id),
+              new_peak = estimated_peak(Map.delete(keep, id), estimate),
+              new_peak < peak do
+            {new_peak, work(node), Map.fetch!(estimate.depths, id), id}
+          end
+          |> Enum.min(fn -> nil end)
+
+        :at_peak ->
+          {_peak, _at, held} = peak(keep, estimate)
+
+          for({_low, _high, bytes, id} <- held, is_map_key(keep, id), droppable?.(id)) do
+            {-bytes, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id), id}
+          end
+          |> Enum.sort()
+          |> Enum.find_value(fn {_bytes, work, depth, id} ->
+            new_peak = estimated_peak(Map.delete(keep, id), estimate)
+            if new_peak < peak, do: {new_peak, work, depth, id}
+          end)
       end
-      |> Enum.min(fn -> nil end)
 
     case next do
       {new_peak, _work, _depth, id} ->
         keep = Map.delete(keep, id)
-        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate)
+        within_budget(keep, new_peak, [new_peak | stops], budget, fixed, estimate, drops)
 
       nil ->
         {keep, stops}
@@ -1012,7 +1049,11 @@ defmodule Nx.Defn.Recompute do
   # needs it to the last. A result of the gradient is held from its own
   # step to that of its last reader. Only the results of operations a
   # compiler does not merge into their reader are counted.
-  defp estimated_peak(keep, estimate) do
+  defp estimated_peak(keep, estimate), do: keep |> peak(estimate) |> elem(0)
+
+  # The estimate with the first step that takes that much and what is held
+  # at that step, each as `{first step, last step, bytes, id}`.
+  defp peak(keep, estimate) do
     %{order: order, counted: counted, steps: steps, gradient: gradient} = estimate
 
     # The first and the last step that reach each result through results
@@ -1040,24 +1081,33 @@ defmodule Nx.Defn.Recompute do
           is_map_key(keep, id) or count != :merged do
         cond do
           # Held from the function, before the first step of the gradient.
-          is_map_key(keep, id) -> {-1, high, bytes(Map.fetch!(keep, id))}
+          is_map_key(keep, id) -> {-1, high, bytes(Map.fetch!(keep, id)), id}
           count == :scoped -> :scoped
-          true -> {low, high, count}
+          true -> {low, high, count, id}
         end
       end
 
-    if :scoped in held, do: :infinity, else: most_at_once(held ++ gradient)
+    if :scoped in held, do: {:infinity, nil, []}, else: most_at_once(held ++ gradient)
   end
 
-  # The most `held` takes at any one step.
+  # The most `held` takes at any one step, the first step it takes that
+  # much at, and what is held then.
   defp most_at_once(held) do
-    held
-    |> Enum.flat_map(fn {low, _high, _bytes} -> [low] end)
-    |> Enum.uniq()
-    |> Enum.map(fn at ->
-      Enum.sum(for {low, high, bytes} <- held, low <= at and at <= high, do: bytes)
-    end)
-    |> Enum.max(fn -> 0 end)
+    held = Enum.filter(held, fn {low, high, _bytes, _id} -> low <= high end)
+    ends = held |> Enum.map(fn {_low, high, bytes, _id} -> {high, bytes} end) |> Enum.sort()
+
+    {_now, _ends, {most, at}} =
+      held
+      |> Enum.sort()
+      |> Enum.chunk_by(&elem(&1, 0))
+      |> Enum.reduce({0, ends, {0, nil}}, fn [{at, _, _, _} | _] = from_here, {now, ends, most} ->
+        {over, ends} = Enum.split_while(ends, fn {high, _bytes} -> high < at end)
+        added = from_here |> Enum.map(&elem(&1, 2)) |> Enum.sum()
+        now = now + added - (over |> Enum.map(&elem(&1, 1)) |> Enum.sum())
+        {now, ends, if(now > elem(most, 0), do: {now, at}, else: most)}
+      end)
+
+    {most, at, Enum.filter(held, fn {low, high, _bytes, _id} -> low <= at and at <= high end)}
   end
 
   defp merged_or_view?(%T{data: %Expr{op: op}}),
@@ -1476,50 +1526,79 @@ defmodule Nx.Defn.Recompute do
     augment(capacities, neighbours, source, sink, 0)
   end
 
-  # Sends flow along a shortest path with room left until there is none.
+  # Dinic's algorithm. Each round numbers the vertices by their distance
+  # from the source over edges with room left, then sends flow along every
+  # path that goes one distance further at each edge. One round finds many
+  # paths for the price of one pass over the graph, where finding each
+  # path with a pass of its own took seconds on a few thousand operations.
   defp augment(capacities, neighbours, source, sink, flow) do
-    reached = shortest_paths(capacities, neighbours, [source], %{source => nil})
+    distances = distances(capacities, neighbours, [source], %{source => 0}, 1)
 
-    case reached do
+    case distances do
       %{^sink => _} ->
-        path = path(reached, sink, [])
-        room = path |> Enum.map(&Map.fetch!(capacities, &1)) |> Enum.min()
-
-        capacities =
-          Enum.reduce(path, capacities, fn {from, to}, capacities ->
-            capacities
-            |> Map.update!({from, to}, &(&1 - room))
-            |> Map.update!({to, from}, &(&1 + room))
-          end)
-
-        augment(capacities, neighbours, source, sink, flow + room)
+        {capacities, sent} = send_all(capacities, neighbours, distances, source, sink, 0)
+        augment(capacities, neighbours, source, sink, flow + sent)
 
       %{} ->
-        {flow, reached}
+        {flow, distances}
     end
   end
 
-  defp shortest_paths(_capacities, _neighbours, [], reached), do: reached
+  defp distances(_capacities, _neighbours, [], distances, _distance), do: distances
 
-  defp shortest_paths(capacities, neighbours, frontier, reached) do
-    {next, reached} =
-      Enum.reduce(frontier, {[], reached}, fn from, acc ->
-        Enum.reduce(Map.get(neighbours, from, []), acc, fn to, {next, reached} ->
-          if not is_map_key(reached, to) and Map.fetch!(capacities, {from, to}) > 0 do
-            {[to | next], Map.put(reached, to, from)}
+  defp distances(capacities, neighbours, frontier, distances, distance) do
+    {next, distances} =
+      Enum.reduce(frontier, {[], distances}, fn from, acc ->
+        Enum.reduce(Map.get(neighbours, from, []), acc, fn to, {next, distances} ->
+          if not is_map_key(distances, to) and Map.fetch!(capacities, {from, to}) > 0 do
+            {[to | next], Map.put(distances, to, distance)}
           else
-            {next, reached}
+            {next, distances}
           end
         end)
       end)
 
-    shortest_paths(capacities, neighbours, next, reached)
+    distances(capacities, neighbours, next, distances, distance + 1)
   end
 
-  defp path(reached, vertex, acc) do
-    case Map.fetch!(reached, vertex) do
-      nil -> acc
-      from -> path(reached, from, [{from, vertex} | acc])
+  # `edges` holds, for each vertex, the neighbours not tried yet. One that
+  # leads nowhere is not tried again in this round.
+  defp send_all(capacities, edges, distances, source, sink, sent) do
+    case send_one(source, sink, :infinity, capacities, edges, distances) do
+      {0, capacities, _edges} ->
+        {capacities, sent}
+
+      {room, capacities, edges} ->
+        send_all(capacities, edges, distances, source, sink, sent + room)
+    end
+  end
+
+  defp send_one(sink, sink, room, capacities, edges, _distances), do: {room, capacities, edges}
+
+  defp send_one(from, sink, room, capacities, edges, distances) do
+    case edges do
+      %{^from => [to | rest]} ->
+        left = Map.fetch!(capacities, {from, to})
+
+        with true <- left > 0 and distances[to] == Map.fetch!(distances, from) + 1,
+             {sent, capacities, edges} when sent > 0 <-
+               send_one(to, sink, min(room, left), capacities, edges, distances) do
+          capacities =
+            capacities
+            |> Map.update!({from, to}, &(&1 - sent))
+            |> Map.update!({to, from}, &(&1 + sent))
+
+          {sent, capacities, edges}
+        else
+          false ->
+            send_one(from, sink, room, capacities, %{edges | from => rest}, distances)
+
+          {0, capacities, edges} ->
+            send_one(from, sink, room, capacities, %{edges | from => rest}, distances)
+        end
+
+      %{} ->
+        {0, capacities, edges}
     end
   end
 end
