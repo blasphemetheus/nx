@@ -273,6 +273,16 @@ defmodule EXLA.Defn do
     {debug?, options} = Keyword.pop(options, :debug, false)
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
 
+    # Experiment: the kinds of results `EXLA.Defn.ReleaseEarly` orders.
+    {release_early, options} = Keyword.pop(options, :release_early, false)
+
+    trace = fn ->
+      case release_early do
+        false -> fun.(vars)
+        kinds -> EXLA.Defn.ReleaseEarly.apply(fun.(vars), kinds)
+      end
+    end
+
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
     client = EXLA.Client.fetch!(client_name)
     mesh = options[:mesh]
@@ -312,6 +322,7 @@ defmodule EXLA.Defn do
       client: client.name,
       args: args_key,
       lazy_transfers: lazy_transfers,
+      release_early: release_early,
       hooks: Map.keys(hooks),
       options: options
     }
@@ -327,8 +338,8 @@ defmodule EXLA.Defn do
 
       {eval_time, {expr, {ref, outputs, {used_inputs, defined_io_calls}}}} =
         :timer.tc(fn ->
-          expr_cache_fun.({key, args_key, lazy_transfers}, fn ->
-            expr = fun.(vars)
+          expr_cache_fun.({key, args_key, lazy_transfers, release_early}, fn ->
+            expr = trace.()
 
             inputs_and_io_calls =
               Outfeed.used_inputs_and_io_calls(expr, used_inputs, lazy_transfers)
@@ -381,7 +392,7 @@ defmodule EXLA.Defn do
                 |> then(&Typespec.tensor(&1.type, &1.shape))
               end)
 
-            expr = expr || fun.(vars)
+            expr = expr || trace.()
             expr = Nx.Defn.Composite.traverse(expr, &Nx.devectorize/1)
             callback_pid_typespec = EXLA.Executable.callback_server_pid_typespec()
 
