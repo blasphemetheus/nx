@@ -286,6 +286,9 @@ defmodule Nx.Defn.Compiler do
       # The gradients of the function are planned with the `:recompute`
       # option. A compiler that looks for a plan itself, which `true` and
       # `{:search, options}` ask for, plans them again with what it finds.
+      # One plan for every gradient can also be planned again, so that a
+      # compiler can compare it with the gradients as they were traced.
+      # `{:each, options}` is final.
       case opts[:recompute] do
         off when off in [nil, false] ->
           expr
@@ -293,8 +296,11 @@ defmodule Nx.Defn.Compiler do
         search when search == true or elem(search, 0) == :search ->
           Nx.Defn.Recompute.apply(expr, [])
 
-        plan ->
+        {:each, _options} = plan ->
           Nx.Defn.Recompute.apply(expr, plan, again: false)
+
+        plan ->
+          Nx.Defn.Recompute.apply(expr, plan)
       end
     after
       if previous_backend do

@@ -322,13 +322,22 @@ defmodule EXLA.Defn do
         _ -> nil
       end
 
+    # One plan for every gradient is kept only if it takes less memory than
+    # the gradients as they were traced.
+    replan? = search != nil or is_list(recompute)
+
     recompute =
-      if search do
-        found = EXLA.Defn.Recompute.__search__(key, args_key, vars, fun, search, given_options)
-        if options[:module_compilation] == :recompute, do: throw({:recompute, found})
-        found.options
-      else
-        recompute
+      cond do
+        search ->
+          found = EXLA.Defn.Recompute.__search__(key, args_key, vars, fun, search, given_options)
+          if options[:module_compilation] == :recompute, do: throw({:recompute, found})
+          found.options
+
+        replan? ->
+          EXLA.Defn.Recompute.__guard__(key, args_key, vars, fun, recompute, given_options)
+
+        true ->
+          recompute
       end
 
     disk_key = %{
@@ -351,12 +360,13 @@ defmodule EXLA.Defn do
         end
 
       trace = fn ->
-        # A plan given as an option is in the function as it is traced.
-        # One found by the search replaces the default plan that
-        # `recompute: true` is traced with.
+        # A plan given for each gradient is in the function as it is
+        # traced. One found by the search, or kept by the comparison with
+        # the plain gradients, replaces the plan the function is traced with.
         expr =
-          if search do
+          if replan? do
             early = EXLA.__early__(given_options)
+
             Nx.Defn.Recompute.apply(fun.(vars), recompute,
               early: early,
               again: false,
@@ -403,9 +413,17 @@ defmodule EXLA.Defn do
 
       outfeed = Outfeed.new(hooks, defined_io_calls)
 
+      # A candidate of the `:recompute` option is compiled to an executable
+      # to be measured, which is the compilation the function gets if the
+      # candidate is kept.
+      comp_options =
+        if options[:module_compilation] == :to_executable,
+          do: Keyword.delete(options, :module_compilation),
+          else: options
+
       comp_key =
         {ref, client.name, outfeed.used_io_call_names, lazy_transfers,
-         device_agnostic(options, client, mesh)}
+         device_agnostic(comp_options, client, mesh)}
 
       {comp_time, {evaled, {xla_time, executable, inputs_and_typespecs, outfeed}}} =
         :timer.tc(fn ->

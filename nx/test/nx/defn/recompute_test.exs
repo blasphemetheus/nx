@@ -692,7 +692,7 @@ defmodule Nx.Defn.RecomputeTest do
 
       # The condition of the gradient does not wait for its clauses.
       {_value, %Nx.Tensor{data: %Nx.Defn.Expr{op: :cond, args: [[{condition, _}], _]}} = grad} =
-        Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: [memory_budget: 0]).(
+        Nx.Defn.jit(step, compiler: Nx.Defn.Debug, recompute: {:each, [[memory_budget: 0]]}).(
           w,
           x,
           Nx.tensor(1)

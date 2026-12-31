@@ -328,5 +328,32 @@ defmodule EXLA.Defn.RecomputeTest do
       assert bytes.(recompute: true) == bytes.([])
       assert_all_close(EXLA.jit(step, recompute: true).(x), EXLA.jit(step).(x))
     end
+
+    # On a GPU the default plan of the two convolutions takes more than
+    # their plain gradient, and on the host it takes less.
+    test "keeps one plan for every gradient only if it takes less than the plain gradients" do
+      kernels = random({2, 16, 16, 3, 3}, 3)
+      images = random({8, 16, 32, 32}, 4)
+
+      step = fn kernels, images ->
+        Nx.Defn.grad(kernels, fn kernels ->
+          hidden = Nx.sigmoid(Nx.conv(images, kernels[0], padding: :same))
+          Nx.sum(Nx.sigmoid(Nx.conv(hidden, kernels[1], padding: :same)))
+        end)
+      end
+
+      bytes =
+        &EXLA.Executable.memory_stats(EXLA.to_executable(step, [kernels, images], &1)).temp_size_in_bytes
+
+      plain = bytes.([])
+      grad = EXLA.jit(step).(kernels, images)
+
+      for plan <- @options do
+        assert bytes.(recompute: plan) == min(bytes.(recompute: {:each, [plan]}), plain)
+
+        new_grad = EXLA.jit(step, recompute: plan).(kernels, images)
+        assert_all_close(new_grad, grad, rtol: 1.0e-4, atol: 1.0e-5)
+      end
+    end
   end
 end

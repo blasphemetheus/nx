@@ -86,3 +86,24 @@ search kept, and with a copy per reader of every element-wise result it takes a 
 No way of copying is at or under plain everywhere: `:shared` is over on the convolution of 2
 layers, `:held` on none of the 20 above but the dense model of 2 layers, and it gives up what
 `:shared` gains on the scans. `:shared` stays the default and `:held` is an option.
+
+What EXLA does about it: one plan for every gradient (`recompute: []`, or a list of options) is
+compiled, the plain gradients are compiled, and what takes less memory is kept. A plan given
+for each gradient (`recompute: {:each, [...]}`) is compiled as it is. The compilation of the
+one kept is the one the function runs with, so the cost is one compilation more. Memory in MB
+and the time to compile in ms, autotuner off on CUDA, each in a fresh process with the guarded
+plan first:
+
+                                guarded          plain            the plan as it is
+  CUDA conv 2 layers             51.7   327 ms     51.7    72 ms     60.1
+  CUDA conv 8 layers            110.6   387 ms    152.4    93 ms    110.6
+  CUDA dense + GELU 2 layers    419.4   726 ms    419.4   277 ms    423.6
+  CUDA dense + GELU 8 layers   1212.2  1678 ms   2030.0   901 ms   1212.2
+  CUDA encoder 4 layers         876.6  4141 ms   1330.6  2030 ms    876.6
+  host conv 2 layers             75.5   206 ms    100.7   141 ms     75.5
+  host dense + GELU 8 layers    188.7   116 ms    432.0    51 ms    188.7
+  host encoder 4 layers         371.5   342 ms    641.1   137 ms    371.5
+
+The guarded plan was the first compilation of its process, so its time may include the start
+of the client, which was not measured apart. The plan as it is, compiled after the guarded
+one, came from the cache in 0 to 3 ms wherever it was the one kept.

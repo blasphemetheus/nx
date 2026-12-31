@@ -10,9 +10,14 @@ defmodule EXLA.Defn.Recompute do
   #     EXLA.jit(&train_step/2, recompute: true)
   #     EXLA.jit(&train_step/2, recompute: {:search, memory_budget: 500_000_000})
   #
-  # A list of options is one plan, compiled as it is:
+  # A list of options is one plan for every gradient. The function is
+  # compiled with it and with the plain gradients, and what takes less
+  # memory is kept:
   #
   #     EXLA.jit(&train_step/2, recompute: [memory_budget: 500_000_000])
+  #
+  # A plan for each gradient is compiled as it is:
+  #
   #     EXLA.jit(&train_step/2, recompute: {:each, [[], false]})
 
   @search [:memory_budget, :memory_slack, :max_measured, :starts]
@@ -67,26 +72,8 @@ defmodule EXLA.Defn.Recompute do
         # gradients found in it.
         expr = fun.(vars)
         traced = Nx.Defn.Recompute.gradients(expr)
-        early = EXLA.__early__(options)
 
-        measure = fn each ->
-          candidate = [recompute: {:each, each}, module_compilation: :to_executable]
-          planned =
-            Nx.Defn.Recompute.apply(expr, {:each, each},
-              early: early,
-              again: false,
-              compiler: EXLA
-            )
-
-          executable =
-            try do
-              EXLA.Defn.__compile__(key, vars, fn _vars -> planned end, candidate ++ options)
-            catch
-              {:executable, executable} -> executable
-            end
-
-          EXLA.Executable.memory_stats(executable).temp_size_in_bytes
-        end
+        measure = &measure(key, vars, expr, &1, options)
 
         {each, memory, searches} =
           traced
@@ -94,12 +81,14 @@ defmodule EXLA.Defn.Recompute do
           |> Enum.reduce({List.duplicate([], length(traced)), nil, []}, fn
             {{value, gradients}, index}, {each, _memory, searches} ->
               measure = &measure.(List.replace_at(each, index, &1))
+
               found =
                 Nx.Defn.Recompute.search(
                   value,
                   gradients,
                   [measure: measure, compiler: EXLA] ++ search
                 )
+
               plain = measure.(false)
 
               {options, memory} =
@@ -112,5 +101,54 @@ defmodule EXLA.Defn.Recompute do
       end)
 
     found
+  end
+
+  @doc false
+  # One plan for every gradient of a function, from inside its compilation.
+  # The function is compiled with the plan and with its gradients left as
+  # they are, and what takes less memory is returned as `{:each, options}`.
+  def __guard__(key, args_key, vars, fun, plan, options) do
+    options = Keyword.drop(options, [:recompute, :module_compilation])
+
+    {_, kept} =
+      EXLA.Defn.LockedCache.run({__MODULE__, :guard, key, args_key, plan, options}, fn ->
+        expr = fun.(vars)
+        count = length(Nx.Defn.Recompute.gradients(expr))
+        plain = List.duplicate(false, count)
+        planned = List.duplicate(plan, count)
+
+        kept =
+          if count == 0 or
+               measure(key, vars, expr, plain, options) <=
+                 measure(key, vars, expr, planned, options),
+             do: plain,
+             else: planned
+
+        {nil, {:each, kept}}
+      end)
+
+    kept
+  end
+
+  # The memory the function takes with a plan for each gradient. It is
+  # compiled and not run.
+  defp measure(key, vars, expr, each, options) do
+    candidate = [recompute: {:each, each}, module_compilation: :to_executable]
+
+    planned =
+      Nx.Defn.Recompute.apply(expr, {:each, each},
+        early: EXLA.__early__(options),
+        again: false,
+        compiler: EXLA
+      )
+
+    executable =
+      try do
+        EXLA.Defn.__compile__(key, vars, fn _vars -> planned end, candidate ++ options)
+      catch
+        {:executable, executable} -> executable
+      end
+
+    EXLA.Executable.memory_stats(executable).temp_size_in_bytes
   end
 end
