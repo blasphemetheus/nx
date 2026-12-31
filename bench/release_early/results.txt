@@ -46,11 +46,33 @@ What it shows.
   deep ReLU chains: at width 1024, 2441 against 2550 MB without it and 2428 against 399 with it.
   On the host grad_checkpoint takes less on all six models with or without it.
 - The description of the recompute_checkpoint pull request gives 0.92 GB against 4.39 GB plain
-  for 16 blocks of width 1024 at batch 32768, measured when EXLA made the copies and with the
-  autotuner on, and 2663 MB against 6346 MB plain for another model of that size with the
-  copies made in Nx. The model of this run has 4.31 GB plain and 2.55 GB, so it is close to the
-  first in plain memory and far from it with the checkpoint. The script of the first figure
-  was not found, so whether it is the same model was not settled.
+  for 16 blocks of width 1024 at batch 32768, where this run has 2.55 GB. It is the same model
+  and the difference is the autotuner, see below.
+
+The headline figure of the description and the autotuner.
+
+The figure comes from a probe of 2026-12-16 (ReLU blocks, width 1024, batch 32768) run with
+XLA's defaults, so with the autotuner on. The same probe on the head that made the copies in
+EXLA (7197b2b1) and on the current head (aa297af6), two compilations each, which agreed to the
+byte every time. CUDA, MB:
+
+                          autotuner on              autotuner off
+                          4      8      16 blocks   4      8      16 blocks
+plain, old head         1228.9 2311.1 4328.5      1224.7 2298.5 4311.7
+plain, current head     1237.3 2302.7 4320.1      1224.7 2298.5 4311.7
+checkpoint, old head     641.7  759.2  931.3      1228.9 1912.6 2550.1
+checkpoint, current      616.6  776.0  931.3      1228.9 1912.6 2550.1
+checkpoint with the pass 549.5  583.0  428.0       549.5  583.0  398.5
+
+- The description's 0.92 GB reproduces: 931.3 MB with the autotuner on, on both heads. Moving
+  the copies from EXLA to Nx changed nothing at 16 blocks and 17 to 25 MB at 4 and 8.
+- With the autotuner off the same program takes 2550 MB, and at 4 blocks it takes what plain
+  takes. The plain gradient does not depend on the autotuner.
+- With the pass the figure is nearly the same with the autotuner on or off, and below both:
+  428 and 399 MB at 16 blocks.
+- The optimized program has 575 products either way. With the autotuner on 61 of them are
+  still written as `dot` and the rest are calls to a library, and with it off all 575 are
+  `dot`. Why the order XLA gives the program follows from that was not looked into.
 
 Not checked: the gradients with the pass against the gradients without it on these branches
 (the values of the width 1024 model overflow to infinity with these weights, which does not
