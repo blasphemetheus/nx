@@ -1,0 +1,167 @@
+# PEAK_OF=dfs sched_probe on 16 recompute_checkpoint blocks (dense + ReLU, CUDA, pre-scheduling module): barrier, token (barrier holds the ties, inputs wait on a token), token_rev (barrier holds the inputs).
+== barrier
+  dfs: 298.25 MiB, 0.547734 ms
+KEY	input_reduce_fusion	4017	4017	544.001
+KEY	input_reduce_fusion.1	4017	4017	1071.75
+KEY	input_reduce_fusion.31	4017	4017	5936.01
+KEY	input_reduce_fusion.30	4017	4017	5920.01
+KEY	input_reduce_fusion.29	4017	4017	5985.01
+KEY	input_reduce_fusion.28	4017	4017	5857.51
+KEY	input_reduce_fusion.27	4017	4017	6066.51
+KEY	input_reduce_fusion.26	4017	4017	5862.76
+KEY	input_reduce_fusion.25	4017	4017	6180.51
+KEY	input_reduce_fusion.24	4017	4017	6188.76
+KEY	input_reduce_fusion.23	4017	4017	6327.01
+KEY	input_reduce_fusion.22	4017	4017	6335.26
+KEY	input_reduce_fusion.21	4017	4017	6506.01
+KEY	input_reduce_fusion.20	4017	4017	6514.26
+KEY	input_reduce_fusion.19	4017	4017	6717.51
+KEY	input_reduce_fusion.18	4017	4017	6725.76
+KEY	input_reduce_fusion.17	4017	4017	6961.51
+KEY	input_reduce_fusion.16	4017	4017	6969.76
+KEY	input_reduce_fusion.15	4017	4017	7238.01
+KEY	input_reduce_fusion.14	4017	4017	7246.26
+KEY	input_reduce_fusion.13	4017	4017	7547.01
+KEY	input_reduce_fusion.12	4017	4017	7555.26
+KEY	input_reduce_fusion.11	4017	4017	7888.51
+KEY	input_reduce_fusion.10	4017	4017	6918.26
+KEY	input_reduce_fusion.9	4017	4017	8262.51
+KEY	input_reduce_fusion.8	4017	4017	6075.76
+KEY	input_reduce_fusion.7	4017	4017	8669.01
+KEY	input_reduce_fusion.6	4017	4017	5168.26
+KEY	input_reduce_fusion.5	4017	4017	9108.01
+KEY	input_reduce_fusion.4	4017	4017	4195.76
+KEY	input_reduce_fusion.3	4017	4017	9579.51
+KEY	input_reduce_fusion.2	4017	4017	3158.26
+PEAK	dfs	277.75 MiB at 3707 of 4017	loop_multiply_fusion.1
+LIVE	16	250	3736	gemm_fusion_dot.1061	gemm_fusion_dot.962
+LIVE	16	524	4014	gemm_fusion_dot.1055	gemm_fusion_dot.958
+LIVE	16	526	4014	loop_divide_fusion	gemm_fusion_dot.958
+LIVE	16	528	4010	loop_multiply_fusion.30	gemm_fusion_dot.959
+LIVE	16	530	3736	loop_multiply_fusion.29	gemm_fusion_dot.962
+LIVE	16	1005	3732	gemm_fusion_dot.1067	gemm_fusion_dot.964
+LIVE	16	1008	3732	loop_multiply_fusion.27	gemm_fusion_dot.964
+LIVE	16	1436	3728	gemm_fusion_dot.1073	gemm_fusion_dot.966
+LIVE	16	1439	3728	loop_multiply_fusion.25	gemm_fusion_dot.966
+LIVE	16	3638	3720	gemm_fusion_dot.1133	gemm_fusion_dot.1000
+LIVE	16	3640	3720	loop_multiply_fusion.5	gemm_fusion_dot.1000
+LIVE	16	3684	3724	gemm_fusion_dot.1139	gemm_fusion_dot.1004
+LIVE	16	3686	3724	loop_multiply_fusion.3	gemm_fusion_dot.1004
+LIVE	16	3704	3707	gemm_fusion_dot.1144	loop_multiply_fusion.1
+LIVE	16	3705	3716	gemm_fusion_dot.1145	gemm_fusion_dot.1008
+LIVE	16	3706	3707	gemm_fusion_dot.1146	loop_multiply_fusion.1
+LIVE	16	3707	3716	loop_multiply_fusion.1	gemm_fusion_dot.1008
+== barrier_token
+  dfs: 420.75 MiB, 0.607473 ms
+KEY	input_reduce_fusion	4497	4497	544.001
+KEY	input_reduce_fusion.1	4497	4497	1071.75
+KEY	input_reduce_fusion.31	4497	4497	5936.01
+KEY	input_reduce_fusion.30	4497	4497	5920.01
+KEY	input_reduce_fusion.29	4497	4497	5985.01
+KEY	input_reduce_fusion.28	4497	4497	5857.51
+KEY	input_reduce_fusion.27	4497	4497	6066.51
+KEY	input_reduce_fusion.26	4497	4497	5762.51
+KEY	input_reduce_fusion.25	4497	4497	6180.51
+KEY	input_reduce_fusion.24	4497	4497	5637.26
+KEY	input_reduce_fusion.23	4497	4497	6327.01
+KEY	input_reduce_fusion.22	4497	4497	5488.76
+KEY	input_reduce_fusion.21	4497	4497	6506.01
+KEY	input_reduce_fusion.20	4497	4497	5351.77
+KEY	input_reduce_fusion.19	4497	4497	6717.51
+KEY	input_reduce_fusion.18	4497	4497	5427.85
+KEY	input_reduce_fusion.17	4497	4497	6961.51
+KEY	input_reduce_fusion.16	4497	4497	6969.76
+KEY	input_reduce_fusion.15	4497	4497	7238.01
+KEY	input_reduce_fusion.14	4497	4497	7246.26
+KEY	input_reduce_fusion.13	4497	4497	7547.01
+KEY	input_reduce_fusion.12	4497	4497	7555.26
+KEY	input_reduce_fusion.11	4497	4497	7888.51
+KEY	input_reduce_fusion.10	4497	4497	6918.26
+KEY	input_reduce_fusion.9	4497	4497	8262.51
+KEY	input_reduce_fusion.8	4497	4497	6075.76
+KEY	input_reduce_fusion.7	4497	4497	8669.01
+KEY	input_reduce_fusion.6	4497	4497	5168.26
+KEY	input_reduce_fusion.5	4497	4497	9108.01
+KEY	input_reduce_fusion.4	4497	4497	4195.76
+KEY	input_reduce_fusion.3	4497	4497	9579.51
+KEY	input_reduce_fusion.2	4497	4497	3158.26
+PEAK	dfs	404.75 MiB at 4141 of 4497	loop_multiply_fusion.1
+LIVE	16	278	4186	gemm_fusion_dot.1061	gemm_fusion_dot.962
+LIVE	16	582	4494	gemm_fusion_dot.1055	gemm_fusion_dot.958
+LIVE	16	584	4494	loop_divide_fusion	gemm_fusion_dot.958
+LIVE	16	586	4490	loop_multiply_fusion.30	gemm_fusion_dot.959
+LIVE	16	588	4186	loop_multiply_fusion.29	gemm_fusion_dot.962
+LIVE	16	1117	4182	gemm_fusion_dot.1067	gemm_fusion_dot.964
+LIVE	16	1120	4182	loop_multiply_fusion.27	gemm_fusion_dot.964
+LIVE	16	1598	4178	gemm_fusion_dot.1073	gemm_fusion_dot.966
+LIVE	16	1601	4178	loop_multiply_fusion.25	gemm_fusion_dot.966
+LIVE	16	3542	4170	gemm_fusion_dot.1109	gemm_fusion_dot.988
+LIVE	16	3544	4170	loop_multiply_fusion.13	gemm_fusion_dot.988
+LIVE	16	3722	4174	gemm_fusion_dot.1115	gemm_fusion_dot.992
+LIVE	16	3724	4174	loop_multiply_fusion.11	gemm_fusion_dot.992
+LIVE	16	3867	4166	gemm_fusion_dot.1121	gemm_fusion_dot.996
+LIVE	16	3869	4166	loop_multiply_fusion.9	gemm_fusion_dot.996
+LIVE	16	3979	4162	gemm_fusion_dot.1127	gemm_fusion_dot.998
+LIVE	16	3981	4162	loop_multiply_fusion.7	gemm_fusion_dot.998
+LIVE	16	4064	4158	gemm_fusion_dot.1133	gemm_fusion_dot.1000
+LIVE	16	4066	4158	loop_multiply_fusion.5	gemm_fusion_dot.1000
+LIVE	16	4116	4154	gemm_fusion_dot.1139	gemm_fusion_dot.1004
+LIVE	16	4118	4154	loop_multiply_fusion.3	gemm_fusion_dot.1004
+LIVE	16	4138	4141	gemm_fusion_dot.1144	loop_multiply_fusion.1
+LIVE	16	4139	4150	gemm_fusion_dot.1145	gemm_fusion_dot.1008
+LIVE	16	4140	4141	gemm_fusion_dot.1146	loop_multiply_fusion.1
+LIVE	16	4141	4150	loop_multiply_fusion.1	gemm_fusion_dot.1008
+== token_rev
+  dfs: 325.25 MiB, 0.599113 ms
+KEY	input_reduce_fusion	4497	4497	544
+KEY	input_reduce_fusion.1	4497	4497	1071.75
+KEY	input_reduce_fusion.31	4497	4497	5936
+KEY	input_reduce_fusion.30	4497	4497	5920
+KEY	input_reduce_fusion.29	4497	4497	5872.5
+KEY	input_reduce_fusion.28	4497	4497	5856.75
+KEY	input_reduce_fusion.27	4497	4497	5873.75
+KEY	input_reduce_fusion.26	4497	4497	5858
+KEY	input_reduce_fusion.25	4497	4497	6180.5
+KEY	input_reduce_fusion.24	4497	4497	6188.75
+KEY	input_reduce_fusion.23	4497	4497	6327
+KEY	input_reduce_fusion.22	4497	4497	6335.25
+KEY	input_reduce_fusion.21	4497	4497	6506
+KEY	input_reduce_fusion.20	4497	4497	6514.25
+KEY	input_reduce_fusion.19	4497	4497	6717.5
+KEY	input_reduce_fusion.18	4497	4497	6725.75
+KEY	input_reduce_fusion.17	4497	4497	6961.5
+KEY	input_reduce_fusion.16	4497	4497	6969.75
+KEY	input_reduce_fusion.15	4497	4497	7238
+KEY	input_reduce_fusion.14	4497	4497	7246.25
+KEY	input_reduce_fusion.13	4497	4497	7547
+KEY	input_reduce_fusion.12	4497	4497	7555.25
+KEY	input_reduce_fusion.11	4497	4497	7888.5
+KEY	input_reduce_fusion.10	4497	4497	6918.25
+KEY	input_reduce_fusion.9	4497	4497	8262.5
+KEY	input_reduce_fusion.8	4497	4497	6075.75
+KEY	input_reduce_fusion.7	4497	4497	8669
+KEY	input_reduce_fusion.6	4497	4497	5168.25
+KEY	input_reduce_fusion.5	4497	4497	9108.01
+KEY	input_reduce_fusion.4	4497	4497	4195.75
+KEY	input_reduce_fusion.3	4497	4497	9579.51
+KEY	input_reduce_fusion.2	4497	4497	3158.25
+PEAK	dfs	309.25 MiB at 4109 of 4497	loop_multiply_fusion.1
+LIVE	16	537	4186	gemm_fusion_dot.1061	gemm_fusion_dot.962
+LIVE	16	841	4494	gemm_fusion_dot.1055	gemm_fusion_dot.958
+LIVE	16	843	4494	loop_divide_fusion	gemm_fusion_dot.958
+LIVE	16	845	4490	loop_multiply_fusion.30	gemm_fusion_dot.959
+LIVE	16	847	4186	loop_multiply_fusion.29	gemm_fusion_dot.962
+LIVE	16	1351	4182	gemm_fusion_dot.1067	gemm_fusion_dot.964
+LIVE	16	1354	4182	loop_multiply_fusion.27	gemm_fusion_dot.964
+LIVE	16	1808	4178	gemm_fusion_dot.1073	gemm_fusion_dot.966
+LIVE	16	1811	4178	loop_multiply_fusion.25	gemm_fusion_dot.966
+LIVE	16	4080	4170	gemm_fusion_dot.1133	gemm_fusion_dot.1000
+LIVE	16	4082	4170	loop_multiply_fusion.5	gemm_fusion_dot.1000
+LIVE	16	4084	4149	loop_multiply_fusion.4	gemm_fusion_dot.1001
+LIVE	16	4101	4174	gemm_fusion_dot.1139	gemm_fusion_dot.1004
+LIVE	16	4103	4174	loop_multiply_fusion.3	gemm_fusion_dot.1004
+LIVE	16	4105	4166	loop_multiply_fusion.2	gemm_fusion_dot.1005
+LIVE	16	4106	4109	gemm_fusion_dot.1144	loop_multiply_fusion.1
+LIVE	16	4107	4118	gemm_fusion_dot.1145	gemm_fusion_dot.1008
+LIVE	16	4108	4109	gemm_fusion_dot.1146	loop_multiply_fusion.1
+LIVE	16	4109	4118	loop_multiply_fusion.1	gemm_fusion_dot.1008

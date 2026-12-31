@@ -1,0 +1,431 @@
+HloModule jit_loss, entry_computation_layout={(f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, /*index=5*/f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[64,64,64,32]{3,2,1,0})->(f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, /*index=5*/f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0})}, allow_spmd_sharding_propagation_to_parameters={true,true,true,true,true,true,true,true,true}, allow_spmd_sharding_propagation_to_output={true,true,true,true,true,true,true,true}
+
+FileNames
+1 "/home/blewf/git/nx-mincut/bench/recompute/jax/sched_models.py"
+
+FunctionNames
+1 "<module>"
+2 "conv.<locals>.loss"
+
+FileLocations
+1 {file_name_id=1 function_name_id=1 line=103 end_line=103 column=15 end_column=53}
+2 {file_name_id=1 function_name_id=2 line=52 end_line=52 column=16 end_column=115}
+3 {file_name_id=1 function_name_id=2 line=53 end_line=53 column=16 end_column=30}
+4 {file_name_id=1 function_name_id=2 line=54 end_line=54 column=15 end_column=25}
+
+StackFrames
+1 {file_location_id=1 parent_frame_id=1}
+2 {file_location_id=2 parent_frame_id=2}
+3 {file_location_id=3 parent_frame_id=2}
+4 {file_location_id=4 parent_frame_id=2}
+
+
+%conv_fprop_fusion_comp (x.0: f32[64,64,64,32], transpose.24: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %x.0 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.24 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.1 = f32[64,64,64,32]{3,2,1,0} convolution(%x.0, %transpose.24), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.2_fusion_comp (max.15.1: f32[64,64,64,32], transpose.1.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.15.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.1.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.3 = f32[64,64,64,32]{3,2,1,0} convolution(%max.15.1, %transpose.1.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.4_fusion_comp (max.17.1: f32[64,64,64,32], transpose.2.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.17.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.2.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.5 = f32[64,64,64,32]{3,2,1,0} convolution(%max.17.1, %transpose.2.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.6_fusion_comp (max.19.1: f32[64,64,64,32], transpose.3.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.19.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.3.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.7 = f32[64,64,64,32]{3,2,1,0} convolution(%max.19.1, %transpose.3.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.8_fusion_comp (max.21.1: f32[64,64,64,32], transpose.4.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.21.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.4.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.9 = f32[64,64,64,32]{3,2,1,0} convolution(%max.21.1, %transpose.4.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.10_fusion_comp (max.23.1: f32[64,64,64,32], transpose.5.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.23.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.5.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.11 = f32[64,64,64,32]{3,2,1,0} convolution(%max.23.1, %transpose.5.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.12_fusion_comp (max.25.1: f32[64,64,64,32], transpose.6.1: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %max.25.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.6.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_fprop.13 = f32[64,64,64,32]{3,2,1,0} convolution(%max.25.1, %transpose.6.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_fprop.14_fusion_comp (max.27.1: f32[64,64,64,32], transpose.7.1: f32[32,3,3,32]) -> pred[64,64,64,32] {
+  %max.27.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.7.1 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  %conv_fprop.15 = f32[64,64,64,32]{3,2,1,0} convolution(%max.27.1, %transpose.7.1), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_o01i->b01f, convolution_kind=fprop, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" stack_frame_id=2}
+  %constant_5_1 = f32[] constant(0)
+  %broadcast.1.1 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_1), dimensions={}
+  ROOT %gt.15.1 = pred[64,64,64,32]{3,2,1,0} compare(%conv_fprop.15, %broadcast.1.1), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+}
+
+%conv_dgrad_fusion_comp (select_n.8.1: f32[64,64,64,32], transpose.7.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.8.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.7.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.1 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.8.1, %transpose.7.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.2_fusion_comp (select_n.9.1: f32[64,64,64,32], transpose.6.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.9.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.6.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.3 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.9.1, %transpose.6.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.4_fusion_comp (select_n.10.1: f32[64,64,64,32], transpose.5.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.10.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.5.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.5 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.10.1, %transpose.5.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.6_fusion_comp (select_n.11.1: f32[64,64,64,32], transpose.4.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.11.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.4.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.7 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.11.1, %transpose.4.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.8_fusion_comp (select_n.12.1: f32[64,64,64,32], transpose.3.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.12.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.3.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.9 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.12.1, %transpose.3.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.10_fusion_comp (select_n.13.1: f32[64,64,64,32], transpose.2.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.13.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.2.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.11 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.13.1, %transpose.2.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_dgrad.12_fusion_comp (select_n.14.1: f32[64,64,64,32], transpose.1.2: f32[32,3,3,32]) -> f32[64,64,64,32] {
+  %select_n.14.1 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %transpose.1.2 = f32[32,3,3,32]{3,2,1,0} parameter(1)
+  ROOT %conv_dgrad.13 = f32[64,64,64,32]{3,2,1,0} convolution(%select_n.14.1, %transpose.1.2), window={size=3x3 pad=1_1x1_1}, dim_labels=b01f_i01o->b01f, convolution_kind=dgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad_fusion_comp (x.2: f32[64,64,64,32], select_n.15.1: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %x.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.15.1 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.1 = f32[32,3,3,32]{3,2,1,0} convolution(%x.2, %select_n.15.1), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.2_fusion_comp (max.15.2: f32[64,64,64,32], select_n.14.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.15.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.14.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.3 = f32[32,3,3,32]{3,2,1,0} convolution(%max.15.2, %select_n.14.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.4_fusion_comp (max.17.2: f32[64,64,64,32], select_n.13.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.17.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.13.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.5 = f32[32,3,3,32]{3,2,1,0} convolution(%max.17.2, %select_n.13.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.6_fusion_comp (max.19.2: f32[64,64,64,32], select_n.12.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.19.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.12.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.7 = f32[32,3,3,32]{3,2,1,0} convolution(%max.19.2, %select_n.12.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.8_fusion_comp (max.21.2: f32[64,64,64,32], select_n.11.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.21.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.11.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.9 = f32[32,3,3,32]{3,2,1,0} convolution(%max.21.2, %select_n.11.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.10_fusion_comp (max.23.2: f32[64,64,64,32], select_n.10.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.23.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.10.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.11 = f32[32,3,3,32]{3,2,1,0} convolution(%max.23.2, %select_n.10.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.12_fusion_comp (max.25.2: f32[64,64,64,32], select_n.9.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.25.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.9.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.13 = f32[32,3,3,32]{3,2,1,0} convolution(%max.25.2, %select_n.9.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%conv_wgrad.14_fusion_comp (max.27.2: f32[64,64,64,32], select_n.8.2: f32[64,64,64,32]) -> f32[32,3,3,32] {
+  %max.27.2 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %select_n.8.2 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  ROOT %conv_wgrad.15 = f32[32,3,3,32]{3,2,1,0} convolution(%max.27.2, %select_n.8.2), window={size=64x64 pad=1_1x1_1}, dim_labels=f01b_i01o->f01b, convolution_kind=wgrad, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" stack_frame_id=2}
+}
+
+%fused_maximum (param_0.7: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.7 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_10 = f32[] constant(0)
+  %broadcast.1.9 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_10), dimensions={}
+  ROOT %max.27.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.7, %broadcast.1.9), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_select (param_0.8: pred[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.8 = pred[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_4_1 = f32[] constant(1)
+  %broadcast_in_dim.1.1 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_4_1), dimensions={}, metadata={op_name="jit(loss)/transpose(jvp())/broadcast_in_dim" stack_frame_id=4}
+  %constant_5_11 = f32[] constant(0)
+  %broadcast.1.10 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_11), dimensions={}
+  ROOT %select_n.8.3 = f32[64,64,64,32]{3,2,1,0} select(%param_0.8, %broadcast_in_dim.1.1, %broadcast.1.10), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.1 (param_0.23: f32[64,64,64,32], param_1.54: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.54 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_12 = f32[] constant(0)
+  %broadcast.1.25 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_12), dimensions={}
+  %gt.14.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.54, %broadcast.1.25), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.23 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.9.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.14.3, %param_0.23, %broadcast.1.25), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.2 (param_0.25: f32[64,64,64,32], param_1.55: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.55 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_13 = f32[] constant(0)
+  %broadcast.1.27 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_13), dimensions={}
+  %gt.13.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.55, %broadcast.1.27), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.25 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.10.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.13.3, %param_0.25, %broadcast.1.27), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.3 (param_0.27: f32[64,64,64,32], param_1.56: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.56 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_14 = f32[] constant(0)
+  %broadcast.1.29 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_14), dimensions={}
+  %gt.12.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.56, %broadcast.1.29), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.27 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.11.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.12.3, %param_0.27, %broadcast.1.29), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.4 (param_0.29: f32[64,64,64,32], param_1.57: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.57 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_15 = f32[] constant(0)
+  %broadcast.1.31 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_15), dimensions={}
+  %gt.11.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.57, %broadcast.1.31), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.29 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.12.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.11.3, %param_0.29, %broadcast.1.31), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.5 (param_0.31: f32[64,64,64,32], param_1.58: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.58 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_16 = f32[] constant(0)
+  %broadcast.1.33 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_16), dimensions={}
+  %gt.10.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.58, %broadcast.1.33), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.31 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.13.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.10.3, %param_0.31, %broadcast.1.33), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.6 (param_0.33: f32[64,64,64,32], param_1.51: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.51 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_3 = f32[] constant(0)
+  %broadcast.1.35 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_3), dimensions={}
+  %gt.9.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.51, %broadcast.1.35), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.33 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.14.3 = f32[64,64,64,32]{3,2,1,0} select(%gt.9.3, %param_0.33, %broadcast.1.35), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_select.7 (param_0.35: f32[64,64,64,32], param_1.52: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_1.52 = f32[64,64,64,32]{3,2,1,0} parameter(1)
+  %constant_5_4 = f32[] constant(0)
+  %broadcast.1.37 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_4), dimensions={}
+  %gt.8.3 = pred[64,64,64,32]{3,2,1,0} compare(%param_1.52, %broadcast.1.37), direction=GT, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}
+  %param_0.35 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  ROOT %select_n.15.2 = f32[64,64,64,32]{3,2,1,0} select(%gt.8.3, %param_0.35, %broadcast.1.37), metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+}
+
+%fused_maximum.1 (param_0.16: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.16 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_5 = f32[] constant(0)
+  %broadcast.1.18 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_5), dimensions={}
+  ROOT %max.15.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.16, %broadcast.1.18), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_maximum.2 (param_0.17: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.17 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_6 = f32[] constant(0)
+  %broadcast.1.19 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_6), dimensions={}
+  ROOT %max.17.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.17, %broadcast.1.19), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_maximum.3 (param_0.18: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.18 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_7 = f32[] constant(0)
+  %broadcast.1.20 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_7), dimensions={}
+  ROOT %max.19.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.18, %broadcast.1.20), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_maximum.4 (param_0.19: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.19 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_8 = f32[] constant(0)
+  %broadcast.1.21 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_8), dimensions={}
+  ROOT %max.21.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.19, %broadcast.1.21), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_maximum.5 (param_0.20: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.20 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_9 = f32[] constant(0)
+  %broadcast.1.22 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_9), dimensions={}
+  ROOT %max.23.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.20, %broadcast.1.22), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%fused_maximum.6 (param_0.21: f32[64,64,64,32]) -> f32[64,64,64,32] {
+  %param_0.21 = f32[64,64,64,32]{3,2,1,0} parameter(0)
+  %constant_5_2 = f32[] constant(0)
+  %broadcast.1.23 = f32[64,64,64,32]{3,2,1,0} broadcast(%constant_5_2), dimensions={}
+  ROOT %max.25.3 = f32[64,64,64,32]{3,2,1,0} maximum(%param_0.21, %broadcast.1.23), metadata={op_name="jit(loss)/jvp()/jit(relu)/max" stack_frame_id=3}
+}
+
+%wrapped_transpose_computation.16 (param_0.36: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.36 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.25 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.36), dimensions={3,0,1,2}, metadata={op_name="kernels[0]"}
+}
+
+%wrapped_transpose_computation.17 (param_0.37: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.37 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.1.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.37), dimensions={3,0,1,2}, metadata={op_name="kernels[1]"}
+}
+
+%wrapped_transpose_computation.18 (param_0.38: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.38 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.2.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.38), dimensions={3,0,1,2}, metadata={op_name="kernels[2]"}
+}
+
+%wrapped_transpose_computation.19 (param_0.39: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.39 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.3.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.39), dimensions={3,0,1,2}, metadata={op_name="kernels[3]"}
+}
+
+%wrapped_transpose_computation.20 (param_0.40: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.40 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.4.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.40), dimensions={3,0,1,2}, metadata={op_name="kernels[4]"}
+}
+
+%wrapped_transpose_computation.21 (param_0.41: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.41 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.5.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.41), dimensions={3,0,1,2}, metadata={op_name="kernels[5]"}
+}
+
+%wrapped_transpose_computation.22 (param_0.42: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.42 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.6.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.42), dimensions={3,0,1,2}, metadata={op_name="kernels[6]"}
+}
+
+%wrapped_transpose_computation.23 (param_0.43: f32[3,3,32,32]) -> f32[32,3,3,32] {
+  %param_0.43 = f32[3,3,32,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.7.3 = f32[32,3,3,32]{3,2,1,0} transpose(%param_0.43), dimensions={3,0,1,2}, metadata={op_name="kernels[7]"}
+}
+
+%wrapped_transpose_computation.24 (param_0.44: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.44 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.15.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.44), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.25 (param_0.45: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.45 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.16.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.45), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.26 (param_0.46: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.46 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.17.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.46), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.27 (param_0.47: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.47 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.18.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.47), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.28 (param_0.48: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.48 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.19.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.48), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.29 (param_0.49: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.49 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.20.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.49), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.30 (param_0.50: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.50 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.21.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.50), dimensions={1,2,3,0}
+}
+
+%wrapped_transpose_computation.31 (param_0.51: f32[32,3,3,32]) -> f32[3,3,32,32] {
+  %param_0.51 = f32[32,3,3,32]{3,2,1,0} parameter(0)
+  ROOT %transpose.22.1 = f32[3,3,32,32]{3,2,1,0} transpose(%param_0.51), dimensions={1,2,3,0}
+}
+
+ENTRY %main.2 (kernels_0_.1: f32[3,3,32,32], kernels_1_.1: f32[3,3,32,32], kernels_2_.1: f32[3,3,32,32], kernels_3_.1: f32[3,3,32,32], kernels_4_.1: f32[3,3,32,32], kernels_5_.1: f32[3,3,32,32], kernels_6_.1: f32[3,3,32,32], kernels_7_.1: f32[3,3,32,32], x.1: f32[64,64,64,32]) -> (f32[3,3,32,32], f32[3,3,32,32], f32[3,3,32,32], f32[3,3,32,32], f32[3,3,32,32], /*index=5*/f32[3,3,32,32], f32[3,3,32,32], f32[3,3,32,32]) {
+  %x.1 = f32[64,64,64,32]{3,2,1,0} parameter(8), metadata={op_name="x"}
+  %kernels_0_.1 = f32[3,3,32,32]{3,2,1,0} parameter(0), metadata={op_name="kernels[0]"}
+  %wrapped_transpose.16 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_0_.1), kind=kInput, calls=%wrapped_transpose_computation.16, metadata={op_name="kernels[0]" deduplicated_name="wrapped_transpose.16"}
+  %fusion = f32[64,64,64,32]{3,2,1,0} fusion(%x.1, %wrapped_transpose.16), kind=kCustom, calls=%conv_fprop_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.1 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion), kind=kLoop, calls=%fused_maximum.1, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_1_.1 = f32[3,3,32,32]{3,2,1,0} parameter(1), metadata={op_name="kernels[1]"}
+  %wrapped_transpose.17 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_1_.1), kind=kInput, calls=%wrapped_transpose_computation.17, metadata={op_name="kernels[1]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.1 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.1, %wrapped_transpose.17), kind=kCustom, calls=%conv_fprop.2_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.2 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.1), kind=kLoop, calls=%fused_maximum.2, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_2_.1 = f32[3,3,32,32]{3,2,1,0} parameter(2), metadata={op_name="kernels[2]"}
+  %wrapped_transpose.18 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_2_.1), kind=kInput, calls=%wrapped_transpose_computation.18, metadata={op_name="kernels[2]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.2 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.2, %wrapped_transpose.18), kind=kCustom, calls=%conv_fprop.4_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.3 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.2), kind=kLoop, calls=%fused_maximum.3, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_3_.1 = f32[3,3,32,32]{3,2,1,0} parameter(3), metadata={op_name="kernels[3]"}
+  %wrapped_transpose.19 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_3_.1), kind=kInput, calls=%wrapped_transpose_computation.19, metadata={op_name="kernels[3]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.3 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.3, %wrapped_transpose.19), kind=kCustom, calls=%conv_fprop.6_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.4 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.3), kind=kLoop, calls=%fused_maximum.4, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_4_.1 = f32[3,3,32,32]{3,2,1,0} parameter(4), metadata={op_name="kernels[4]"}
+  %wrapped_transpose.20 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_4_.1), kind=kInput, calls=%wrapped_transpose_computation.20, metadata={op_name="kernels[4]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.4 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.4, %wrapped_transpose.20), kind=kCustom, calls=%conv_fprop.8_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.5 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.4), kind=kLoop, calls=%fused_maximum.5, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_5_.1 = f32[3,3,32,32]{3,2,1,0} parameter(5), metadata={op_name="kernels[5]"}
+  %wrapped_transpose.21 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_5_.1), kind=kInput, calls=%wrapped_transpose_computation.21, metadata={op_name="kernels[5]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.5 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.5, %wrapped_transpose.21), kind=kCustom, calls=%conv_fprop.10_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion.6 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.5), kind=kLoop, calls=%fused_maximum.6, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_6_.1 = f32[3,3,32,32]{3,2,1,0} parameter(6), metadata={op_name="kernels[6]"}
+  %wrapped_transpose.22 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_6_.1), kind=kInput, calls=%wrapped_transpose_computation.22, metadata={op_name="kernels[6]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.6 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion.6, %wrapped_transpose.22), kind=kCustom, calls=%conv_fprop.12_fusion_comp, metadata={op_name="jit(loss)/jvp()/conv_general_dilated" deduplicated_name="fusion" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_maximum_fusion = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.6), kind=kLoop, calls=%fused_maximum, metadata={op_name="jit(loss)/jvp()/jit(relu)/max" deduplicated_name="loop_maximum_fusion" stack_frame_id=3}
+  %kernels_7_.1 = f32[3,3,32,32]{3,2,1,0} parameter(7), metadata={op_name="kernels[7]"}
+  %wrapped_transpose.23 = f32[32,3,3,32]{3,2,1,0} fusion(%kernels_7_.1), kind=kInput, calls=%wrapped_transpose_computation.23, metadata={op_name="kernels[7]" deduplicated_name="wrapped_transpose.16"}
+  %fusion.7 = pred[64,64,64,32]{3,2,1,0} fusion(%loop_maximum_fusion, %wrapped_transpose.23), kind=kCustom, calls=%conv_fprop.14_fusion_comp, metadata={op_name="jit(loss)/jvp()/gt" stack_frame_id=3}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.7), kind=kLoop, calls=%fused_select, metadata={op_name="jit(loss)/transpose(jvp())/select_n" stack_frame_id=3}
+  %fusion.8 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion, %wrapped_transpose.23), kind=kCustom, calls=%conv_dgrad_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.1 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.8, %fusion.6), kind=kLoop, calls=%fused_select.1, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.9 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.1, %wrapped_transpose.22), kind=kCustom, calls=%conv_dgrad.2_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.2 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.9, %fusion.5), kind=kLoop, calls=%fused_select.2, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.10 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.2, %wrapped_transpose.21), kind=kCustom, calls=%conv_dgrad.4_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.3 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.10, %fusion.4), kind=kLoop, calls=%fused_select.3, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.11 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.3, %wrapped_transpose.20), kind=kCustom, calls=%conv_dgrad.6_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.4 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.11, %fusion.3), kind=kLoop, calls=%fused_select.4, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.12 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.4, %wrapped_transpose.19), kind=kCustom, calls=%conv_dgrad.8_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.5 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.12, %fusion.2), kind=kLoop, calls=%fused_select.5, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.13 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.5, %wrapped_transpose.18), kind=kCustom, calls=%conv_dgrad.10_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.6 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.13, %fusion.1), kind=kLoop, calls=%fused_select.6, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.14 = f32[64,64,64,32]{3,2,1,0} fusion(%loop_select_fusion.6, %wrapped_transpose.17), kind=kCustom, calls=%conv_dgrad.12_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.8" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %loop_select_fusion.7 = f32[64,64,64,32]{3,2,1,0} fusion(%fusion.14, %fusion), kind=kLoop, calls=%fused_select.7, metadata={op_name="jit(loss)/transpose(jvp())/select_n" deduplicated_name="loop_select_fusion.1" stack_frame_id=3}
+  %fusion.15 = f32[32,3,3,32]{3,2,1,0} fusion(%x.1, %loop_select_fusion.7), kind=kCustom, calls=%conv_wgrad_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.24 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.15), kind=kInput, calls=%wrapped_transpose_computation.24
+  %fusion.16 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.1, %loop_select_fusion.6), kind=kCustom, calls=%conv_wgrad.2_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.25 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.16), kind=kInput, calls=%wrapped_transpose_computation.25
+  %fusion.17 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.2, %loop_select_fusion.5), kind=kCustom, calls=%conv_wgrad.4_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.26 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.17), kind=kInput, calls=%wrapped_transpose_computation.26
+  %fusion.18 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.3, %loop_select_fusion.4), kind=kCustom, calls=%conv_wgrad.6_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.27 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.18), kind=kInput, calls=%wrapped_transpose_computation.27
+  %fusion.19 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.4, %loop_select_fusion.3), kind=kCustom, calls=%conv_wgrad.8_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.28 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.19), kind=kInput, calls=%wrapped_transpose_computation.28
+  %fusion.20 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.5, %loop_select_fusion.2), kind=kCustom, calls=%conv_wgrad.10_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.29 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.20), kind=kInput, calls=%wrapped_transpose_computation.29
+  %fusion.21 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion.6, %loop_select_fusion.1), kind=kCustom, calls=%conv_wgrad.12_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.30 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.21), kind=kInput, calls=%wrapped_transpose_computation.30
+  %fusion.22 = f32[32,3,3,32]{3,2,1,0} fusion(%loop_maximum_fusion, %loop_select_fusion), kind=kCustom, calls=%conv_wgrad.14_fusion_comp, metadata={op_name="jit(loss)/transpose(jvp())/conv_general_dilated" deduplicated_name="fusion.15" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"native_emitter_backend_config":{"type":"NATIVE_EMITTER_TYPE_INVALID","unroll_factor":0},"operation_queue_id":"0","reification_cost":[]}
+  %wrapped_transpose.31 = f32[3,3,32,32]{3,2,1,0} fusion(%fusion.22), kind=kInput, calls=%wrapped_transpose_computation.31
+  ROOT %tuple.2 = (f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, /*index=5*/f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}, f32[3,3,32,32]{3,2,1,0}) tuple(%wrapped_transpose.24, %wrapped_transpose.25, %wrapped_transpose.26, %wrapped_transpose.27, %wrapped_transpose.28, /*index=5*/%wrapped_transpose.29, %wrapped_transpose.30, %wrapped_transpose.31)
+}
+

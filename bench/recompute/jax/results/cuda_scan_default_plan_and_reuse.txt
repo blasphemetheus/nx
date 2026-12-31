@@ -1,0 +1,170 @@
+# mc_cuda_scan.sh: CUDA, autotuner off.
+== conv cuda
+plain: 51.7 MB, 0.5 ms
+default plan: 60.1 MB, 0.5 ms
+search: 51.7 MB, 0.5 ms, found in 293 ms for 3 candidates
+update differs from plain by at most 1.11e-6 of the largest change
+search again: 0 ms
+== conv cuda
+plain: 85.3 MB, 0.8 ms
+default plan: 76.9 MB, 0.8 ms
+search: 60.1 MB, 0.8 ms, found in 423 ms for 4 candidates
+update differs from plain by at most 1.302e-5 of the largest change
+search again: 0 ms
+== conv cuda
+plain: 152.4 MB, 1.5 ms
+default plan: 110.6 MB, 1.5 ms
+search: 68.8 MB, 1.7 ms, found in 680 ms for 5 candidates
+update differs from plain by at most 3.894e-5 of the largest change
+search again: 0 ms
+== encoder cuda
+plain: 1330.6 MB, 42.8 ms
+default plan: 915.4 MB, 44.4 ms
+search: 297.8 MB, 54.0 ms, found in 17836 ms for 7 candidates
+update differs from plain by at most 4.136e-5 of the largest change
+search again: 0 ms
+== encoder_split cuda
+plain: 335.5 MB, 9.3 ms
+default plan: 268.4 MB, 9.9 ms
+search: 234.9 MB, 11.0 ms, found in 7372 ms for 7 candidates
+update differs from plain by at most 1.577e-5 of the largest change
+search again: 0 ms
+== encoder_split cuda
+plain: 671.1 MB, 20.4 ms
+default plan: 503.3 MB, 21.2 ms
+search: 268.4 MB, 25.2 ms, found in 8602 ms for 6 candidates
+update differs from plain by at most 4.6671e-4 of the largest change
+search again: 0 ms
+== encoder_split cuda
+plain: 1342.2 MB, 43.4 ms
+default plan: 906.0 MB, 44.9 ms
+search: 335.5 MB, 53.6 ms, found in 10633 ms for 6 candidates
+update differs from plain by at most 5.3767e-4 of the largest change
+search again: 0 ms
+== encoder_split cuda
+plain: 1610.6 MB, 25.1 ms
+default plan: 1040.2 MB, 25.8 ms
+search: 243.3 MB, 32.5 ms, found in 13792 ms for 5 candidates
+update differs from plain by at most 3.4832e-4 of the largest change
+search again: 0 ms
+== gelu cuda
+plain: 2030.0 MB, 62.0 ms
+default plan: 1212.2 MB, 63.3 ms
+search: 696.3 MB, 70.8 ms, found in 5309 ms for 5 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== gelu_split cuda
+plain: 2097.2 MB, 114.8 ms
+default plan: 1157.6 MB, 116.7 ms
+search: 620.8 MB, 140.2 ms, found in 1519 ms for 4 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== gelu_split cuda
+plain: 419.4 MB, 14.2 ms
+default plan: 419.4 MB, 14.5 ms
+search: 419.4 MB, 14.4 ms, found in 841 ms for 2 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== gelu_split cuda
+plain: 956.3 MB, 29.9 ms
+default plan: 687.9 MB, 30.9 ms
+search: 553.6 MB, 32.9 ms, found in 1186 ms for 3 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== gelu_split cuda
+plain: 2030.0 MB, 62.4 ms
+default plan: 1224.7 MB, 63.8 ms
+search: 822.1 MB, 69.5 ms, found in 1883 ms for 5 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 1140.9 MB, 113.3 ms
+default plan: 1140.9 MB, 113.8 ms
+search: 604.0 MB, 134.2 ms, found in 1501 ms for 4 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 402.7 MB, 13.9 ms
+default plan: 402.7 MB, 14.0 ms
+search: 402.7 MB, 13.9 ms, found in 819 ms for 2 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 671.1 MB, 29.6 ms
+default plan: 671.1 MB, 29.7 ms
+search: 536.9 MB, 30.7 ms, found in 1179 ms for 3 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 1208.0 MB, 60.4 ms
+default plan: 1208.0 MB, 60.9 ms
+search: 671.1 MB, 65.3 ms, found in 1714 ms for 4 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 302.0 MB, 7.3 ms
+default plan: 302.0 MB, 7.3 ms
+search: 167.8 MB, 8.7 ms, found in 1696 ms for 5 candidates
+update differs from plain by at most 3.8e-7 of the largest change
+search again: 0 ms
+== relu_split cuda
+plain: 134.2 MB, 227.1 ms
+default plan: 134.2 MB, 227.4 ms
+search: 134.2 MB, 227.7 ms, found in 1307 ms for 4 candidates
+update differs from plain by at most 0.0 of the largest change
+search again: 0 ms
+== axon conv batch=16 client=cuda
+plain: 73.5 MB, 1.2 ms, loss 1.2595038414001465 -> 1.244497299194336
+default plan: 52.4 MB, 1.3 ms, loss 1.2595038414001465 -> 1.244497299194336, differs from plain by at most 0.0
+search took 3586 ms for 6 candidates over 1 gradients
+search: 31.6 MB, 1.9 ms, loss 1.259501576423645 -> 1.2444957494735718, differs from plain by at most 1.2974966648653246e-5
+recompute: true compiles to 31.6 MB
+22:06:28.481 file=/home/blewf/git/exphil/deps/axon/lib/axon/loop.ex line=1649 [debug] Forwarding options: [compiler: EXLA, client: :cuda, recompute: true] to JIT compiler
+== axon conv batch=64 client=cuda
+plain: 291.3 MB, 3.3 ms, loss 1.3245222568511963 -> 1.3043235540390015
+default plan: 207.2 MB, 3.6 ms, loss 1.3245222568511963 -> 1.3043235540390015, differs from plain by at most 0.0
+search took 3664 ms for 6 candidates over 1 gradients
+search: 123.5 MB, 4.7 ms, loss 1.3245177268981934 -> 1.304322361946106, differs from plain by at most 4.60127929999926e-6
+recompute: true compiles to 123.5 MB
+22:05:57.953 file=/home/blewf/git/exphil/deps/axon/lib/axon/loop.ex line=1649 [debug] Forwarding options: [compiler: EXLA, client: :cuda, recompute: true] to JIT compiler
+== axon mlp batch=32768 client=cuda
+plain: 2147.5 MB, 63.5 ms, loss 1.0018310546875 -> 1.0018304586410522
+default plan: 1224.7 MB, 65.2 ms, loss 1.0018310546875 -> 1.0018304586410522, differs from plain by at most 0.0
+search took 3816 ms for 6 candidates over 1 gradients
+search: 687.9 MB, 73.9 ms, loss 1.0018310546875 -> 1.0018304586410522, differs from plain by at most 0.0
+recompute: true compiles to 687.9 MB
+22:05:41.036 file=/home/blewf/git/exphil/deps/axon/lib/axon/loop.ex line=1649 [debug] Forwarding options: [compiler: EXLA, client: :cuda, recompute: true] to JIT compiler
+== axon mlp batch=4096 client=cuda
+plain: 268.4 MB, 14.3 ms, loss 0.9989054203033447 -> 0.9989034533500671
+default plan: 167.8 MB, 14.8 ms, loss 0.9989054203033447 -> 0.9989034533500671, differs from plain by at most 0.0
+search took 3119 ms for 6 candidates over 1 gradients
+search: 100.7 MB, 17.4 ms, loss 0.9989054203033447 -> 0.9989034533500671, differs from plain by at most 0.0
+recompute: true compiles to 100.7 MB
+22:06:13.898 file=/home/blewf/git/exphil/deps/axon/lib/axon/loop.ex line=1649 [debug] Forwarding options: [compiler: EXLA, client: :cuda, recompute: true] to JIT compiler
+
+# mc_reuse.exs
+== encoder layers=4 width=512 batch=32 client=cuda
+least at 32: 184.7 MB of 651.2 plain, candidate 12 of 78
+  at 16: searched 88.1 MB, same candidate 88.1 MB, same options 111.2 MB, plain 307.2, 72 candidates
+  at 64: searched 323.2 MB, same candidate 340.0 MB, same options 360.7 MB, plain 1330.6, 78 candidates
+  at 128: searched 675.7 MB, same candidate 709.2 MB, same options 696.3 MB, plain 2702.2, 78 candidates
+budget 0.6 of plain at 32: 365.0 MB of 651.2 plain, candidate 72 of 78
+** (MatchError) no match of right hand side value: nil
+== gelu layers=8 width=1024 batch=16384 client=cuda
+least at 16384: 356.5 MB of 1023.4 plain, candidate 0 of 30
+  at 8192: searched 172.0 MB, same candidate 172.0 MB, same options 289.4 MB, plain 486.5, 30 candidates
+  at 32768: searched 696.3 MB, same candidate 696.3 MB, same options 696.3 MB, plain 2030.0, 30 candidates
+  at 65536: searched 1363.1 MB, same candidate 1363.1 MB, same options 1363.1 MB, plain 4043.3, 30 candidates
+budget 0.6 of plain at 16384: 549.5 MB of 1023.4 plain, candidate 18 of 30
+  at 8192: searched 289.4 MB, same candidate 255.9 MB, same options 289.4 MB, plain 486.5 (budget 291.9), 30 candidates
+  at 32768: searched 1216.3 MB, same candidate 1082.1 MB, same options 696.3 MB, plain 2030.0 (budget 1218.0), 30 candidates
+  at 65536: searched 2160.1 MB, same candidate 2160.1 MB, same options 1363.1 MB, plain 4043.3 (budget 2426.0), 30 candidates
+== relu layers=8 width=1024 batch=16384 client=cuda
+least at 16384: 356.5 MB of 620.8 plain, candidate 0 of 30
+  at 8192: searched 159.4 MB, same candidate 159.4 MB, same options 276.8 MB, plain 285.2, 30 candidates
+  at 32768: searched 692.1 MB, same candidate 692.1 MB, same options 692.1 MB, plain 1224.7, 30 candidates
+  at 65536: searched 1363.1 MB, same candidate 1363.1 MB, same options 1363.1 MB, plain 2432.7, 30 candidates
+budget 0.6 of plain at 16384: 356.5 MB of 620.8 plain, candidate 0 of 30
+  at 8192: searched 159.4 MB, same candidate 159.4 MB, same options 276.8 MB, plain 285.2 (budget 171.1), 30 candidates
+  at 32768: searched 692.1 MB, same candidate 692.1 MB, same options 692.1 MB, plain 1224.7 (budget 734.8), 30 candidates
+  at 65536: searched 1363.1 MB, same candidate 1363.1 MB, same options 1363.1 MB, plain 2432.7 (budget 1459.6), 30 candidates

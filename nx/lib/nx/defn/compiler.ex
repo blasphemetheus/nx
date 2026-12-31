@@ -96,8 +96,63 @@ defmodule Nx.Defn.Compiler do
             ) :: [Nx.Container.t()]
             when vars: [Nx.Container.t()]
 
+  @doc """
+  Receives a keyword list of compiler options and returns whether the
+  compiler computes a result marked as early before the other operations
+  that read what it reads.
+
+  A result is marked by wrapping it with `Nx.Defn.Expr.metadata/2` and
+  `early: true`. A compiler that runs a program in an order of its own
+  may leave a small result for last and keep what it reads in memory
+  until then. Code that builds expressions asks `early?/0` to know if a
+  mark is acted on. A compiler without this callback does not act on them.
+  """
+  @callback __early__(keyword) :: boolean
+
+  @doc """
+  Receives the struct of a block and returns whether the compiler may run
+  the block with an implementation of its own, in place of the block's
+  default one.
+
+  Code that rewrites expressions asks `block?/1` before it replaces a
+  block by its default implementation, which loses the compiler's.
+  """
+  @callback __runs_block__(struct) :: boolean
+
+  @doc """
+  Receives the name of an operation and returns how the compiler merges it
+  with the operations around it:
+
+    * `:result` - it is computed inside the operations that read it, and
+      its result takes no memory of its own, as an element-wise operation
+      in a compiler that merges those into one loop
+    * `:operands` - its result is in memory, and what it reads may be
+      computed inside it, as a reduction
+    * `:none` - its result and what it reads are all in memory, as a `dot`
+    * `nil` - the compiler does not say
+
+  Code that estimates the memory of a program, or chooses what to compute
+  twice, asks this in place of a list of operations of its own.
+  """
+  @callback __merges__(op :: atom) :: :result | :operands | :none | nil
+
+  @doc """
+  Returns how many times the compiler repeats an operation to merge it
+  into the operations that read it, before it holds its result in memory
+  in place of that, or `:infinity`.
+
+  An operation merged into two readers that read it at different places,
+  as two slices do, is computed twice, and so is what it reads. See
+  `c:__merges__/1`.
+  """
+  @callback __merge_limit__() :: pos_integer | :infinity
+
   @optional_callbacks [
-    __shard_jit__: 6
+    __shard_jit__: 6,
+    __early__: 1,
+    __runs_block__: 1,
+    __merges__: 1,
+    __merge_limit__: 0
   ]
 
   # Modules allowed in defn
@@ -124,6 +179,42 @@ defmodule Nx.Defn.Compiler do
   """
   def current() do
     Process.get(Nx.Defn.Compiler)
+  end
+
+  @doc """
+  Returns whether the current compiler acts on results marked as early.
+
+  See the `c:__early__/1` callback. Returns false if we are not inside
+  `defn`.
+  """
+  def early?() do
+    compiler = current()
+
+    compiler != nil and function_exported?(compiler, :__early__, 1) and
+      compiler.__early__(options())
+  end
+
+  @doc """
+  Returns whether the current compiler may run a block of the given
+  struct with an implementation of its own.
+
+  See the `c:__runs_block__/1` callback. Returns `nil` if the compiler does not
+  have the callback or if we are not inside `defn`.
+  """
+  def block?(struct) do
+    compiler = current()
+
+    if compiler != nil and function_exported?(compiler, :__runs_block__, 1),
+      do: compiler.__runs_block__(struct)
+  end
+
+  @doc """
+  Returns the options the current compiler was given.
+
+  Returns an empty list if we are not inside `defn`.
+  """
+  def options() do
+    Process.get({Nx.Defn.Compiler, :options}, [])
   end
 
   @doc """
@@ -178,17 +269,39 @@ defmodule Nx.Defn.Compiler do
 
   defp prepare_options(fun, opts) do
     {compiler, opts} = Keyword.pop(opts, :compiler, Nx.Defn.Evaluator)
-    {compiler, &runtime_fun(&1, fun, compiler), opts}
+    {compiler, &runtime_fun(&1, fun, compiler, opts), opts}
   end
 
-  defp runtime_fun(args, fun, compiler) do
+  defp runtime_fun(args, fun, compiler, opts) do
     previous_backend = Process.put(Nx.Shared.backend_pdict_key(), {Nx.Defn.Expr, []})
     previous = Process.put(Nx.Defn.Compiler, compiler)
+    previous_options = Process.put({Nx.Defn.Compiler, :options}, opts)
 
     try do
-      fun
-      |> apply(args)
-      |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+      expr =
+        fun
+        |> apply(args)
+        |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+
+      # The gradients of the function are planned with the `:recompute`
+      # option. A compiler that looks for a plan itself, which `true` and
+      # `{:search, options}` ask for, plans them again with what it finds.
+      # One plan for every gradient can also be planned again, so that a
+      # compiler can compare it with the gradients as they were traced.
+      # `{:each, options}` is final.
+      case opts[:recompute] do
+        off when off in [nil, false] ->
+          expr
+
+        search when search == true or elem(search, 0) == :search ->
+          Nx.Defn.Recompute.apply(expr, [])
+
+        {:each, _options} = plan ->
+          Nx.Defn.Recompute.apply(expr, plan, again: false)
+
+        plan ->
+          Nx.Defn.Recompute.apply(expr, plan)
+      end
     after
       if previous_backend do
         Process.put(Nx.Shared.backend_pdict_key(), previous_backend)
@@ -198,8 +311,10 @@ defmodule Nx.Defn.Compiler do
 
       if previous do
         Process.put(Nx.Defn.Compiler, compiler)
+        Process.put({Nx.Defn.Compiler, :options}, previous_options || [])
       else
         Process.delete(Nx.Defn.Compiler)
+        Process.delete({Nx.Defn.Compiler, :options})
       end
     end
   end

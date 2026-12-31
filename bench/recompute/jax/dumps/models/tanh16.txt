@@ -1,0 +1,817 @@
+HloModule jit_loss, is_scheduled=true, entry_computation_layout={(f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=5*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=10*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=15*/f32[256,256]{1,0}, f32[16384,256]{1,0})->(f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=5*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=10*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=15*/f32[256,256]{1,0})}, allow_spmd_sharding_propagation_to_parameters={true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true}, allow_spmd_sharding_propagation_to_output={true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true}, frontend_attributes={fingerprint_before_lhs="9c2fea0e7fbcad8ae73b9d258e3bd642"}
+
+FileNames
+1 "/home/blewf/git/nx-mincut/bench/recompute/jax/sched_models.py"
+
+FunctionNames
+1 "<module>"
+2 "mlp.<locals>.loss"
+
+FileLocations
+1 {file_name_id=1 function_name_id=1 line=103 end_line=103 column=15 end_column=53}
+2 {file_name_id=1 function_name_id=2 line=21 end_line=21 column=27 end_column=32}
+3 {file_name_id=1 function_name_id=2 line=21 end_line=21 column=16 end_column=33}
+
+StackFrames
+1 {file_location_id=1 parent_frame_id=1}
+2 {file_location_id=2 parent_frame_id=2}
+3 {file_location_id=3 parent_frame_id=2}
+4 {file_location_id=3 parent_frame_id=4}
+
+
+%fused_computation.1.gemm_fusion_dot_general.47_computation (param_0.3: f32[16384,256], param_1.2: f32[256,256]) -> f32[16384,256] {
+  %param_0.3 = f32[16384,256]{1,0} parameter(0)
+  %param_1.2 = f32[256,256]{1,0} parameter(1)
+  %dot_general.2 = f32[16384,256]{1,0} dot(%param_0.3, %param_1.2), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.0 = f32[16384,256]{1,0} tanh(%dot_general.2), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.48_computation (param_0.0: f32[16384,256], param_1.0: f32[256,256]) -> f32[16384,256] {
+  %param_0.0 = f32[16384,256]{1,0} parameter(0)
+  %param_1.0 = f32[256,256]{1,0} parameter(1)
+  %dot_general.0 = f32[16384,256]{1,0} dot(%param_0.0, %param_1.0), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.1 = f32[16384,256]{1,0} tanh(%dot_general.0), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.49_computation (param_0.1: f32[16384,256], param_1.1: f32[256,256]) -> f32[16384,256] {
+  %param_0.1 = f32[16384,256]{1,0} parameter(0)
+  %param_1.1 = f32[256,256]{1,0} parameter(1)
+  %dot_general.1 = f32[16384,256]{1,0} dot(%param_0.1, %param_1.1), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.2 = f32[16384,256]{1,0} tanh(%dot_general.1), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.50_computation (param_0.2: f32[16384,256], param_1.3: f32[256,256]) -> f32[16384,256] {
+  %param_0.2 = f32[16384,256]{1,0} parameter(0)
+  %param_1.3 = f32[256,256]{1,0} parameter(1)
+  %dot_general.3 = f32[16384,256]{1,0} dot(%param_0.2, %param_1.3), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.3 = f32[16384,256]{1,0} tanh(%dot_general.3), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.51_computation (param_0.4: f32[16384,256], param_1.4: f32[256,256]) -> f32[16384,256] {
+  %param_0.4 = f32[16384,256]{1,0} parameter(0)
+  %param_1.4 = f32[256,256]{1,0} parameter(1)
+  %dot_general.4 = f32[16384,256]{1,0} dot(%param_0.4, %param_1.4), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.4 = f32[16384,256]{1,0} tanh(%dot_general.4), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.52_computation (param_0.5: f32[16384,256], param_1.5: f32[256,256]) -> f32[16384,256] {
+  %param_0.5 = f32[16384,256]{1,0} parameter(0)
+  %param_1.5 = f32[256,256]{1,0} parameter(1)
+  %dot_general.5 = f32[16384,256]{1,0} dot(%param_0.5, %param_1.5), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.5 = f32[16384,256]{1,0} tanh(%dot_general.5), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.53_computation (param_0.6: f32[16384,256], param_1.6: f32[256,256]) -> f32[16384,256] {
+  %param_0.6 = f32[16384,256]{1,0} parameter(0)
+  %param_1.6 = f32[256,256]{1,0} parameter(1)
+  %dot_general.6 = f32[16384,256]{1,0} dot(%param_0.6, %param_1.6), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.6 = f32[16384,256]{1,0} tanh(%dot_general.6), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.54_computation (param_0.7: f32[16384,256], param_1.7: f32[256,256]) -> f32[16384,256] {
+  %param_0.7 = f32[16384,256]{1,0} parameter(0)
+  %param_1.7 = f32[256,256]{1,0} parameter(1)
+  %dot_general.7 = f32[16384,256]{1,0} dot(%param_0.7, %param_1.7), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.7 = f32[16384,256]{1,0} tanh(%dot_general.7), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.55_computation (param_0.8: f32[16384,256], param_1.8: f32[256,256]) -> f32[16384,256] {
+  %param_0.8 = f32[16384,256]{1,0} parameter(0)
+  %param_1.8 = f32[256,256]{1,0} parameter(1)
+  %dot_general.8 = f32[16384,256]{1,0} dot(%param_0.8, %param_1.8), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.8 = f32[16384,256]{1,0} tanh(%dot_general.8), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.56_computation (param_0.9: f32[16384,256], param_1.9: f32[256,256]) -> f32[16384,256] {
+  %param_0.9 = f32[16384,256]{1,0} parameter(0)
+  %param_1.9 = f32[256,256]{1,0} parameter(1)
+  %dot_general.9 = f32[16384,256]{1,0} dot(%param_0.9, %param_1.9), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.9 = f32[16384,256]{1,0} tanh(%dot_general.9), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.57_computation (param_0.10: f32[16384,256], param_1.10: f32[256,256]) -> f32[16384,256] {
+  %param_0.10 = f32[16384,256]{1,0} parameter(0)
+  %param_1.10 = f32[256,256]{1,0} parameter(1)
+  %dot_general.10 = f32[16384,256]{1,0} dot(%param_0.10, %param_1.10), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.10 = f32[16384,256]{1,0} tanh(%dot_general.10), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.58_computation (param_0.11: f32[16384,256], param_1.11: f32[256,256]) -> f32[16384,256] {
+  %param_0.11 = f32[16384,256]{1,0} parameter(0)
+  %param_1.11 = f32[256,256]{1,0} parameter(1)
+  %dot_general.11 = f32[16384,256]{1,0} dot(%param_0.11, %param_1.11), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.11 = f32[16384,256]{1,0} tanh(%dot_general.11), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.59_computation (param_0.12: f32[16384,256], param_1.12: f32[256,256]) -> f32[16384,256] {
+  %param_0.12 = f32[16384,256]{1,0} parameter(0)
+  %param_1.12 = f32[256,256]{1,0} parameter(1)
+  %dot_general.12 = f32[16384,256]{1,0} dot(%param_0.12, %param_1.12), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.12 = f32[16384,256]{1,0} tanh(%dot_general.12), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.60_computation (param_0.13: f32[16384,256], param_1.13: f32[256,256]) -> f32[16384,256] {
+  %param_0.13 = f32[16384,256]{1,0} parameter(0)
+  %param_1.13 = f32[256,256]{1,0} parameter(1)
+  %dot_general.13 = f32[16384,256]{1,0} dot(%param_0.13, %param_1.13), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.13 = f32[16384,256]{1,0} tanh(%dot_general.13), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.61_computation (param_0.14: f32[16384,256], param_1.14: f32[256,256]) -> f32[16384,256] {
+  %param_0.14 = f32[16384,256]{1,0} parameter(0)
+  %param_1.14 = f32[256,256]{1,0} parameter(1)
+  %dot_general.14 = f32[16384,256]{1,0} dot(%param_0.14, %param_1.14), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.14 = f32[16384,256]{1,0} tanh(%dot_general.14), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.1.gemm_fusion_dot_general.62_computation (param_0.15: f32[16384,256], param_1.15: f32[256,256]) -> f32[16384,256] {
+  %param_0.15 = f32[16384,256]{1,0} parameter(0)
+  %param_1.15 = f32[256,256]{1,0} parameter(1)
+  %dot_general.15 = f32[16384,256]{1,0} dot(%param_0.15, %param_1.15), lhs_contracting_dims={1}, rhs_contracting_dims={0}, metadata={op_name="jit(loss)/jvp()/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+  ROOT %tanh.15 = f32[16384,256]{1,0} tanh(%dot_general.15), metadata={op_name="jit(loss)/jvp()/tanh" stack_frame_id=3}
+}
+
+%fused_computation.gemm_fusion_dot_general.64_computation (param_0.16: f32[16384,256], param_1.16: f32[256,256]) -> f32[16384,256] {
+  %param_0.16 = f32[16384,256]{1,0} parameter(0)
+  %param_1.16 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.16 = f32[16384,256]{1,0} dot(%param_0.16, %param_1.16), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.66_computation (param_0.17: f32[16384,256], param_1.17: f32[256,256]) -> f32[16384,256] {
+  %param_0.17 = f32[16384,256]{1,0} parameter(0)
+  %param_1.17 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.17 = f32[16384,256]{1,0} dot(%param_0.17, %param_1.17), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.68_computation (param_0.18: f32[16384,256], param_1.18: f32[256,256]) -> f32[16384,256] {
+  %param_0.18 = f32[16384,256]{1,0} parameter(0)
+  %param_1.18 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.18 = f32[16384,256]{1,0} dot(%param_0.18, %param_1.18), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.70_computation (param_0.19: f32[16384,256], param_1.19: f32[256,256]) -> f32[16384,256] {
+  %param_0.19 = f32[16384,256]{1,0} parameter(0)
+  %param_1.19 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.19 = f32[16384,256]{1,0} dot(%param_0.19, %param_1.19), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.72_computation (param_0.20: f32[16384,256], param_1.20: f32[256,256]) -> f32[16384,256] {
+  %param_0.20 = f32[16384,256]{1,0} parameter(0)
+  %param_1.20 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.20 = f32[16384,256]{1,0} dot(%param_0.20, %param_1.20), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.74_computation (param_0.21: f32[16384,256], param_1.21: f32[256,256]) -> f32[16384,256] {
+  %param_0.21 = f32[16384,256]{1,0} parameter(0)
+  %param_1.21 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.21 = f32[16384,256]{1,0} dot(%param_0.21, %param_1.21), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.76_computation (param_0.22: f32[16384,256], param_1.22: f32[256,256]) -> f32[16384,256] {
+  %param_0.22 = f32[16384,256]{1,0} parameter(0)
+  %param_1.22 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.22 = f32[16384,256]{1,0} dot(%param_0.22, %param_1.22), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.78_computation (param_0.23: f32[16384,256], param_1.23: f32[256,256]) -> f32[16384,256] {
+  %param_0.23 = f32[16384,256]{1,0} parameter(0)
+  %param_1.23 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.23 = f32[16384,256]{1,0} dot(%param_0.23, %param_1.23), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.80_computation (param_0.24: f32[16384,256], param_1.24: f32[256,256]) -> f32[16384,256] {
+  %param_0.24 = f32[16384,256]{1,0} parameter(0)
+  %param_1.24 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.24 = f32[16384,256]{1,0} dot(%param_0.24, %param_1.24), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.82_computation (param_0.25: f32[16384,256], param_1.25: f32[256,256]) -> f32[16384,256] {
+  %param_0.25 = f32[16384,256]{1,0} parameter(0)
+  %param_1.25 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.25 = f32[16384,256]{1,0} dot(%param_0.25, %param_1.25), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.84_computation (param_0.26: f32[16384,256], param_1.26: f32[256,256]) -> f32[16384,256] {
+  %param_0.26 = f32[16384,256]{1,0} parameter(0)
+  %param_1.26 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.26 = f32[16384,256]{1,0} dot(%param_0.26, %param_1.26), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.86_computation (param_0.27: f32[16384,256], param_1.27: f32[256,256]) -> f32[16384,256] {
+  %param_0.27 = f32[16384,256]{1,0} parameter(0)
+  %param_1.27 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.27 = f32[16384,256]{1,0} dot(%param_0.27, %param_1.27), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.88_computation (param_0.28: f32[16384,256], param_1.28: f32[256,256]) -> f32[16384,256] {
+  %param_0.28 = f32[16384,256]{1,0} parameter(0)
+  %param_1.28 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.28 = f32[16384,256]{1,0} dot(%param_0.28, %param_1.28), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.90_computation (param_0.29: f32[16384,256], param_1.29: f32[256,256]) -> f32[16384,256] {
+  %param_0.29 = f32[16384,256]{1,0} parameter(0)
+  %param_1.29 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.29 = f32[16384,256]{1,0} dot(%param_0.29, %param_1.29), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot_general.92_computation (param_0.30: f32[16384,256], param_1.30: f32[256,256]) -> f32[16384,256] {
+  %param_0.30 = f32[16384,256]{1,0} parameter(0)
+  %param_1.30 = f32[256,256]{1,0} parameter(1)
+  ROOT %dot_general.30 = f32[16384,256]{1,0} dot(%param_0.30, %param_1.30), lhs_contracting_dims={1}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.16_computation (param_0.31: f32[32,512,256], param_1.31: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.31 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.31 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.32 = f32[32,256,256]{2,1,0} dot(%param_0.31, %param_1.31), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.17_computation (param_0.32: f32[32,512,256], param_1.32: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.32 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.32 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.33 = f32[32,256,256]{2,1,0} dot(%param_0.32, %param_1.32), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.18_computation (param_0.33: f32[32,512,256], param_1.33: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.33 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.33 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.34 = f32[32,256,256]{2,1,0} dot(%param_0.33, %param_1.33), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.19_computation (param_0.34: f32[32,512,256], param_1.34: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.34 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.34 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.35 = f32[32,256,256]{2,1,0} dot(%param_0.34, %param_1.34), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.20_computation (param_0.35: f32[32,512,256], param_1.35: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.35 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.35 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.36 = f32[32,256,256]{2,1,0} dot(%param_0.35, %param_1.35), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.21_computation (param_0.36: f32[32,512,256], param_1.36: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.36 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.36 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.37 = f32[32,256,256]{2,1,0} dot(%param_0.36, %param_1.36), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.22_computation (param_0.37: f32[32,512,256], param_1.37: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.37 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.37 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.38 = f32[32,256,256]{2,1,0} dot(%param_0.37, %param_1.37), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.23_computation (param_0.38: f32[32,512,256], param_1.38: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.38 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.38 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.39 = f32[32,256,256]{2,1,0} dot(%param_0.38, %param_1.38), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.24_computation (param_0.39: f32[32,512,256], param_1.39: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.39 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.39 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.40 = f32[32,256,256]{2,1,0} dot(%param_0.39, %param_1.39), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.25_computation (param_0.40: f32[32,512,256], param_1.40: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.40 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.40 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.41 = f32[32,256,256]{2,1,0} dot(%param_0.40, %param_1.40), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.26_computation (param_0.41: f32[32,512,256], param_1.41: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.41 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.41 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.42 = f32[32,256,256]{2,1,0} dot(%param_0.41, %param_1.41), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.27_computation (param_0.42: f32[32,512,256], param_1.42: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.42 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.42 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.43 = f32[32,256,256]{2,1,0} dot(%param_0.42, %param_1.42), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.28_computation (param_0.43: f32[32,512,256], param_1.43: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.43 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.43 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.44 = f32[32,256,256]{2,1,0} dot(%param_0.43, %param_1.43), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.29_computation (param_0.44: f32[32,512,256], param_1.44: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.44 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.44 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.45 = f32[32,256,256]{2,1,0} dot(%param_0.44, %param_1.44), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.30_computation (param_0.45: f32[32,512,256], param_1.45: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.45 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.45 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.46 = f32[32,256,256]{2,1,0} dot(%param_0.45, %param_1.45), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_computation.gemm_fusion_dot.31_computation (param_0.46: f32[32,512,256], param_1.46: f32[32,512,256]) -> f32[32,256,256] {
+  %param_0.46 = f32[32,512,256]{2,1,0} parameter(0)
+  %param_1.46 = f32[32,512,256]{2,1,0} parameter(1)
+  ROOT %dot.47 = f32[32,256,256]{2,1,0} dot(%param_0.46, %param_1.46), lhs_batch_dims={0}, lhs_contracting_dims={1}, rhs_batch_dims={0}, rhs_contracting_dims={1}, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}, backend_config={"sizes":["16"]}
+}
+
+%fused_multiply (param_0.99: f32[16384,256], param_1.120: f32[16384,256]) -> f32[16384,256] {
+  %param_0.99 = f32[16384,256]{1,0} parameter(0)
+  %param_1.120 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_1 = f32[] constant(1)
+  %broadcast.1.40 = f32[16384,256]{1,0} broadcast(%constant_1_1), dimensions={}
+  %add.16.5 = f32[16384,256]{1,0} add(%param_1.120, %broadcast.1.40), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.16.5 = f32[16384,256]{1,0} subtract(%broadcast.1.40, %param_1.120), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.31.3 = f32[16384,256]{1,0} multiply(%add.16.5, %sub.16.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.61.1 = f32[16384,256]{1,0} multiply(%param_0.99, %mul.31.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.1 (param_0.105: f32[16384,256], param_1.130: f32[16384,256]) -> f32[16384,256] {
+  %param_0.105 = f32[16384,256]{1,0} parameter(0)
+  %param_1.130 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_16 = f32[] constant(1)
+  %broadcast.1.48 = f32[16384,256]{1,0} broadcast(%constant_1_16), dimensions={}
+  %add.17.5 = f32[16384,256]{1,0} add(%param_1.130, %broadcast.1.48), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.17.5 = f32[16384,256]{1,0} subtract(%broadcast.1.48, %param_1.130), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.32.3 = f32[16384,256]{1,0} multiply(%add.17.5, %sub.17.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.60.1 = f32[16384,256]{1,0} multiply(%param_0.105, %mul.32.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.2 (param_0.111: f32[16384,256], param_1.140: f32[16384,256]) -> f32[16384,256] {
+  %param_0.111 = f32[16384,256]{1,0} parameter(0)
+  %param_1.140 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_8 = f32[] constant(1)
+  %broadcast.1.56 = f32[16384,256]{1,0} broadcast(%constant_1_8), dimensions={}
+  %add.18.5 = f32[16384,256]{1,0} add(%param_1.140, %broadcast.1.56), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.18.5 = f32[16384,256]{1,0} subtract(%broadcast.1.56, %param_1.140), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.33.3 = f32[16384,256]{1,0} multiply(%add.18.5, %sub.18.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.59.1 = f32[16384,256]{1,0} multiply(%param_0.111, %mul.33.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.3 (param_0.117: f32[16384,256], param_1.150: f32[16384,256]) -> f32[16384,256] {
+  %param_0.117 = f32[16384,256]{1,0} parameter(0)
+  %param_1.150 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_12 = f32[] constant(1)
+  %broadcast.1.64 = f32[16384,256]{1,0} broadcast(%constant_1_12), dimensions={}
+  %add.19.5 = f32[16384,256]{1,0} add(%param_1.150, %broadcast.1.64), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.19.5 = f32[16384,256]{1,0} subtract(%broadcast.1.64, %param_1.150), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.34.3 = f32[16384,256]{1,0} multiply(%add.19.5, %sub.19.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.58.1 = f32[16384,256]{1,0} multiply(%param_0.117, %mul.34.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.4 (param_0.123: f32[16384,256], param_1.160: f32[16384,256]) -> f32[16384,256] {
+  %param_0.123 = f32[16384,256]{1,0} parameter(0)
+  %param_1.160 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_4 = f32[] constant(1)
+  %broadcast.1.72 = f32[16384,256]{1,0} broadcast(%constant_1_4), dimensions={}
+  %add.20.5 = f32[16384,256]{1,0} add(%param_1.160, %broadcast.1.72), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.20.5 = f32[16384,256]{1,0} subtract(%broadcast.1.72, %param_1.160), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.35.3 = f32[16384,256]{1,0} multiply(%add.20.5, %sub.20.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.57.1 = f32[16384,256]{1,0} multiply(%param_0.123, %mul.35.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.5 (param_0.129: f32[16384,256], param_1.170: f32[16384,256]) -> f32[16384,256] {
+  %param_0.129 = f32[16384,256]{1,0} parameter(0)
+  %param_1.170 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_14 = f32[] constant(1)
+  %broadcast.1.80 = f32[16384,256]{1,0} broadcast(%constant_1_14), dimensions={}
+  %add.21.5 = f32[16384,256]{1,0} add(%param_1.170, %broadcast.1.80), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.21.5 = f32[16384,256]{1,0} subtract(%broadcast.1.80, %param_1.170), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.36.3 = f32[16384,256]{1,0} multiply(%add.21.5, %sub.21.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.56.1 = f32[16384,256]{1,0} multiply(%param_0.129, %mul.36.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.6 (param_0.135: f32[16384,256], param_1.180: f32[16384,256]) -> f32[16384,256] {
+  %param_0.135 = f32[16384,256]{1,0} parameter(0)
+  %param_1.180 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_10 = f32[] constant(1)
+  %broadcast.1.88 = f32[16384,256]{1,0} broadcast(%constant_1_10), dimensions={}
+  %add.22.5 = f32[16384,256]{1,0} add(%param_1.180, %broadcast.1.88), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.22.5 = f32[16384,256]{1,0} subtract(%broadcast.1.88, %param_1.180), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.37.3 = f32[16384,256]{1,0} multiply(%add.22.5, %sub.22.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.55.1 = f32[16384,256]{1,0} multiply(%param_0.135, %mul.37.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.7 (param_0.141: f32[16384,256], param_1.190: f32[16384,256]) -> f32[16384,256] {
+  %param_0.141 = f32[16384,256]{1,0} parameter(0)
+  %param_1.190 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_6 = f32[] constant(1)
+  %broadcast.1.96 = f32[16384,256]{1,0} broadcast(%constant_1_6), dimensions={}
+  %add.23.5 = f32[16384,256]{1,0} add(%param_1.190, %broadcast.1.96), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.23.5 = f32[16384,256]{1,0} subtract(%broadcast.1.96, %param_1.190), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.38.3 = f32[16384,256]{1,0} multiply(%add.23.5, %sub.23.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.54.1 = f32[16384,256]{1,0} multiply(%param_0.141, %mul.38.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.8 (param_0.147: f32[16384,256], param_1.200: f32[16384,256]) -> f32[16384,256] {
+  %param_0.147 = f32[16384,256]{1,0} parameter(0)
+  %param_1.200 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_2 = f32[] constant(1)
+  %broadcast.1.104 = f32[16384,256]{1,0} broadcast(%constant_1_2), dimensions={}
+  %add.24.5 = f32[16384,256]{1,0} add(%param_1.200, %broadcast.1.104), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.24.5 = f32[16384,256]{1,0} subtract(%broadcast.1.104, %param_1.200), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.39.3 = f32[16384,256]{1,0} multiply(%add.24.5, %sub.24.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.53.1 = f32[16384,256]{1,0} multiply(%param_0.147, %mul.39.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.9 (param_0.153: f32[16384,256], param_1.210: f32[16384,256]) -> f32[16384,256] {
+  %param_0.153 = f32[16384,256]{1,0} parameter(0)
+  %param_1.210 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_15 = f32[] constant(1)
+  %broadcast.1.112 = f32[16384,256]{1,0} broadcast(%constant_1_15), dimensions={}
+  %add.25.5 = f32[16384,256]{1,0} add(%param_1.210, %broadcast.1.112), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.25.5 = f32[16384,256]{1,0} subtract(%broadcast.1.112, %param_1.210), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.40.3 = f32[16384,256]{1,0} multiply(%add.25.5, %sub.25.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.52.1 = f32[16384,256]{1,0} multiply(%param_0.153, %mul.40.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.10 (param_0.159: f32[16384,256], param_1.220: f32[16384,256]) -> f32[16384,256] {
+  %param_0.159 = f32[16384,256]{1,0} parameter(0)
+  %param_1.220 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_13 = f32[] constant(1)
+  %broadcast.1.120 = f32[16384,256]{1,0} broadcast(%constant_1_13), dimensions={}
+  %add.26.5 = f32[16384,256]{1,0} add(%param_1.220, %broadcast.1.120), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.26.5 = f32[16384,256]{1,0} subtract(%broadcast.1.120, %param_1.220), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.41.3 = f32[16384,256]{1,0} multiply(%add.26.5, %sub.26.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.51.1 = f32[16384,256]{1,0} multiply(%param_0.159, %mul.41.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.11 (param_0.165: f32[16384,256], param_1.230: f32[16384,256]) -> f32[16384,256] {
+  %param_0.165 = f32[16384,256]{1,0} parameter(0)
+  %param_1.230 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_11 = f32[] constant(1)
+  %broadcast.1.128 = f32[16384,256]{1,0} broadcast(%constant_1_11), dimensions={}
+  %add.27.5 = f32[16384,256]{1,0} add(%param_1.230, %broadcast.1.128), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.27.5 = f32[16384,256]{1,0} subtract(%broadcast.1.128, %param_1.230), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.42.3 = f32[16384,256]{1,0} multiply(%add.27.5, %sub.27.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.50.1 = f32[16384,256]{1,0} multiply(%param_0.165, %mul.42.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.12 (param_0.171: f32[16384,256], param_1.240: f32[16384,256]) -> f32[16384,256] {
+  %param_0.171 = f32[16384,256]{1,0} parameter(0)
+  %param_1.240 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_9 = f32[] constant(1)
+  %broadcast.1.136 = f32[16384,256]{1,0} broadcast(%constant_1_9), dimensions={}
+  %add.28.5 = f32[16384,256]{1,0} add(%param_1.240, %broadcast.1.136), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.28.5 = f32[16384,256]{1,0} subtract(%broadcast.1.136, %param_1.240), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.43.3 = f32[16384,256]{1,0} multiply(%add.28.5, %sub.28.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.49.1 = f32[16384,256]{1,0} multiply(%param_0.171, %mul.43.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.13 (param_0.177: f32[16384,256], param_1.250: f32[16384,256]) -> f32[16384,256] {
+  %param_0.177 = f32[16384,256]{1,0} parameter(0)
+  %param_1.250 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_7 = f32[] constant(1)
+  %broadcast.1.144 = f32[16384,256]{1,0} broadcast(%constant_1_7), dimensions={}
+  %add.29.5 = f32[16384,256]{1,0} add(%param_1.250, %broadcast.1.144), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.29.5 = f32[16384,256]{1,0} subtract(%broadcast.1.144, %param_1.250), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.44.3 = f32[16384,256]{1,0} multiply(%add.29.5, %sub.29.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.48.1 = f32[16384,256]{1,0} multiply(%param_0.177, %mul.44.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.14 (param_0.183: f32[16384,256], param_1.260: f32[16384,256]) -> f32[16384,256] {
+  %param_0.183 = f32[16384,256]{1,0} parameter(0)
+  %param_1.260 = f32[16384,256]{1,0} parameter(1)
+  %constant_1_5 = f32[] constant(1)
+  %broadcast.1.152 = f32[16384,256]{1,0} broadcast(%constant_1_5), dimensions={}
+  %add.30.5 = f32[16384,256]{1,0} add(%param_1.260, %broadcast.1.152), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.30.5 = f32[16384,256]{1,0} subtract(%broadcast.1.152, %param_1.260), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  %mul.45.3 = f32[16384,256]{1,0} multiply(%add.30.5, %sub.30.5), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  ROOT %mul.47.1 = f32[16384,256]{1,0} multiply(%param_0.183, %mul.45.3), metadata={op_name="jit(loss)/transpose(jvp())/mul" stack_frame_id=3}
+}
+
+%fused_multiply.15 (param_0.188: f32[16384,256]) -> f32[16384,256] {
+  %param_0.188 = f32[16384,256]{1,0} parameter(0)
+  %constant_1_3 = f32[] constant(1)
+  %broadcast.1.156 = f32[16384,256]{1,0} broadcast(%constant_1_3), dimensions={}
+  %add.31.3 = f32[16384,256]{1,0} add(%param_0.188, %broadcast.1.156), metadata={op_name="jit(loss)/jvp()/add" stack_frame_id=4}
+  %sub.31.3 = f32[16384,256]{1,0} subtract(%broadcast.1.156, %param_0.188), metadata={op_name="jit(loss)/jvp()/sub" stack_frame_id=4}
+  ROOT %mul.46.1 = f32[16384,256]{1,0} multiply(%add.31.3, %sub.31.3), metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+}
+
+%dot.16.reduce_sub_computation (lhs: f32[], rhs: f32[]) -> f32[] {
+  %rhs = f32[] parameter(1)
+  %lhs = f32[] parameter(0)
+  ROOT %add.32 = f32[] add(%lhs, %rhs)
+}
+
+%fused_reduce (param_0.189: f32[32,256,256]) -> f32[256,256] {
+  %param_0.189 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_65 = f32[] constant(0)
+  ROOT %reduce.17 = f32[256,256]{1,0} reduce(%param_0.189, %constant_65), dimensions={0}, to_apply=%dot.16.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.17.reduce_sub_computation (lhs.1: f32[], rhs.1: f32[]) -> f32[] {
+  %rhs.1 = f32[] parameter(1)
+  %lhs.1 = f32[] parameter(0)
+  ROOT %add.1.0 = f32[] add(%lhs.1, %rhs.1)
+}
+
+%fused_reduce.1 (param_0.190: f32[32,256,256]) -> f32[256,256] {
+  %param_0.190 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_66 = f32[] constant(0)
+  ROOT %reduce.1.1 = f32[256,256]{1,0} reduce(%param_0.190, %constant_66), dimensions={0}, to_apply=%dot.17.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.18.reduce_sub_computation (lhs.2: f32[], rhs.2: f32[]) -> f32[] {
+  %rhs.2 = f32[] parameter(1)
+  %lhs.2 = f32[] parameter(0)
+  ROOT %add.2.0 = f32[] add(%lhs.2, %rhs.2)
+}
+
+%fused_reduce.2 (param_0.191: f32[32,256,256]) -> f32[256,256] {
+  %param_0.191 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_67 = f32[] constant(0)
+  ROOT %reduce.2.1 = f32[256,256]{1,0} reduce(%param_0.191, %constant_67), dimensions={0}, to_apply=%dot.18.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.19.reduce_sub_computation (lhs.3: f32[], rhs.3: f32[]) -> f32[] {
+  %rhs.3 = f32[] parameter(1)
+  %lhs.3 = f32[] parameter(0)
+  ROOT %add.3.0 = f32[] add(%lhs.3, %rhs.3)
+}
+
+%fused_reduce.3 (param_0.192: f32[32,256,256]) -> f32[256,256] {
+  %param_0.192 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_68 = f32[] constant(0)
+  ROOT %reduce.3.1 = f32[256,256]{1,0} reduce(%param_0.192, %constant_68), dimensions={0}, to_apply=%dot.19.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.20.reduce_sub_computation (lhs.4: f32[], rhs.4: f32[]) -> f32[] {
+  %rhs.4 = f32[] parameter(1)
+  %lhs.4 = f32[] parameter(0)
+  ROOT %add.4.0 = f32[] add(%lhs.4, %rhs.4)
+}
+
+%fused_reduce.4 (param_0.193: f32[32,256,256]) -> f32[256,256] {
+  %param_0.193 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_69 = f32[] constant(0)
+  ROOT %reduce.4.1 = f32[256,256]{1,0} reduce(%param_0.193, %constant_69), dimensions={0}, to_apply=%dot.20.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.21.reduce_sub_computation (lhs.5: f32[], rhs.5: f32[]) -> f32[] {
+  %rhs.5 = f32[] parameter(1)
+  %lhs.5 = f32[] parameter(0)
+  ROOT %add.5.0 = f32[] add(%lhs.5, %rhs.5)
+}
+
+%fused_reduce.5 (param_0.194: f32[32,256,256]) -> f32[256,256] {
+  %param_0.194 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_70 = f32[] constant(0)
+  ROOT %reduce.5.1 = f32[256,256]{1,0} reduce(%param_0.194, %constant_70), dimensions={0}, to_apply=%dot.21.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.22.reduce_sub_computation (lhs.6: f32[], rhs.6: f32[]) -> f32[] {
+  %rhs.6 = f32[] parameter(1)
+  %lhs.6 = f32[] parameter(0)
+  ROOT %add.6.0 = f32[] add(%lhs.6, %rhs.6)
+}
+
+%fused_reduce.6 (param_0.195: f32[32,256,256]) -> f32[256,256] {
+  %param_0.195 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_71 = f32[] constant(0)
+  ROOT %reduce.6.1 = f32[256,256]{1,0} reduce(%param_0.195, %constant_71), dimensions={0}, to_apply=%dot.22.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.23.reduce_sub_computation (lhs.7: f32[], rhs.7: f32[]) -> f32[] {
+  %rhs.7 = f32[] parameter(1)
+  %lhs.7 = f32[] parameter(0)
+  ROOT %add.7.0 = f32[] add(%lhs.7, %rhs.7)
+}
+
+%fused_reduce.7 (param_0.196: f32[32,256,256]) -> f32[256,256] {
+  %param_0.196 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_72 = f32[] constant(0)
+  ROOT %reduce.7.1 = f32[256,256]{1,0} reduce(%param_0.196, %constant_72), dimensions={0}, to_apply=%dot.23.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.24.reduce_sub_computation (lhs.8: f32[], rhs.8: f32[]) -> f32[] {
+  %rhs.8 = f32[] parameter(1)
+  %lhs.8 = f32[] parameter(0)
+  ROOT %add.8.0 = f32[] add(%lhs.8, %rhs.8)
+}
+
+%fused_reduce.8 (param_0.197: f32[32,256,256]) -> f32[256,256] {
+  %param_0.197 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_73 = f32[] constant(0)
+  ROOT %reduce.8.1 = f32[256,256]{1,0} reduce(%param_0.197, %constant_73), dimensions={0}, to_apply=%dot.24.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.25.reduce_sub_computation (lhs.9: f32[], rhs.9: f32[]) -> f32[] {
+  %rhs.9 = f32[] parameter(1)
+  %lhs.9 = f32[] parameter(0)
+  ROOT %add.9.0 = f32[] add(%lhs.9, %rhs.9)
+}
+
+%fused_reduce.9 (param_0.198: f32[32,256,256]) -> f32[256,256] {
+  %param_0.198 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_74 = f32[] constant(0)
+  ROOT %reduce.9.1 = f32[256,256]{1,0} reduce(%param_0.198, %constant_74), dimensions={0}, to_apply=%dot.25.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.26.reduce_sub_computation (lhs.10: f32[], rhs.10: f32[]) -> f32[] {
+  %rhs.10 = f32[] parameter(1)
+  %lhs.10 = f32[] parameter(0)
+  ROOT %add.10.0 = f32[] add(%lhs.10, %rhs.10)
+}
+
+%fused_reduce.10 (param_0.199: f32[32,256,256]) -> f32[256,256] {
+  %param_0.199 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_75 = f32[] constant(0)
+  ROOT %reduce.10.1 = f32[256,256]{1,0} reduce(%param_0.199, %constant_75), dimensions={0}, to_apply=%dot.26.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.27.reduce_sub_computation (lhs.11: f32[], rhs.11: f32[]) -> f32[] {
+  %rhs.11 = f32[] parameter(1)
+  %lhs.11 = f32[] parameter(0)
+  ROOT %add.11.0 = f32[] add(%lhs.11, %rhs.11)
+}
+
+%fused_reduce.11 (param_0.200: f32[32,256,256]) -> f32[256,256] {
+  %param_0.200 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_76 = f32[] constant(0)
+  ROOT %reduce.11.1 = f32[256,256]{1,0} reduce(%param_0.200, %constant_76), dimensions={0}, to_apply=%dot.27.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.28.reduce_sub_computation (lhs.12: f32[], rhs.12: f32[]) -> f32[] {
+  %rhs.12 = f32[] parameter(1)
+  %lhs.12 = f32[] parameter(0)
+  ROOT %add.12.0 = f32[] add(%lhs.12, %rhs.12)
+}
+
+%fused_reduce.12 (param_0.201: f32[32,256,256]) -> f32[256,256] {
+  %param_0.201 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_77 = f32[] constant(0)
+  ROOT %reduce.12.1 = f32[256,256]{1,0} reduce(%param_0.201, %constant_77), dimensions={0}, to_apply=%dot.28.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.29.reduce_sub_computation (lhs.13: f32[], rhs.13: f32[]) -> f32[] {
+  %rhs.13 = f32[] parameter(1)
+  %lhs.13 = f32[] parameter(0)
+  ROOT %add.13.0 = f32[] add(%lhs.13, %rhs.13)
+}
+
+%fused_reduce.13 (param_0.202: f32[32,256,256]) -> f32[256,256] {
+  %param_0.202 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_78 = f32[] constant(0)
+  ROOT %reduce.13.1 = f32[256,256]{1,0} reduce(%param_0.202, %constant_78), dimensions={0}, to_apply=%dot.29.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.30.reduce_sub_computation (lhs.14: f32[], rhs.14: f32[]) -> f32[] {
+  %rhs.14 = f32[] parameter(1)
+  %lhs.14 = f32[] parameter(0)
+  ROOT %add.14.0 = f32[] add(%lhs.14, %rhs.14)
+}
+
+%fused_reduce.14 (param_0.203: f32[32,256,256]) -> f32[256,256] {
+  %param_0.203 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_79 = f32[] constant(0)
+  ROOT %reduce.14.1 = f32[256,256]{1,0} reduce(%param_0.203, %constant_79), dimensions={0}, to_apply=%dot.30.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+%dot.31.reduce_sub_computation (lhs.15: f32[], rhs.15: f32[]) -> f32[] {
+  %rhs.15 = f32[] parameter(1)
+  %lhs.15 = f32[] parameter(0)
+  ROOT %add.15.0 = f32[] add(%lhs.15, %rhs.15)
+}
+
+%fused_reduce.15 (param_0.204: f32[32,256,256]) -> f32[256,256] {
+  %param_0.204 = f32[32,256,256]{2,1,0} parameter(0)
+  %constant_80 = f32[] constant(0)
+  ROOT %reduce.15.1 = f32[256,256]{1,0} reduce(%param_0.204, %constant_80), dimensions={0}, to_apply=%dot.31.reduce_sub_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" stack_frame_id=2}
+}
+
+ENTRY %main.1 (ws_0_.1: f32[256,256], ws_1_.1: f32[256,256], ws_2_.1: f32[256,256], ws_3_.1: f32[256,256], ws_4_.1: f32[256,256], ws_5_.1: f32[256,256], ws_6_.1: f32[256,256], ws_7_.1: f32[256,256], ws_8_.1: f32[256,256], ws_9_.1: f32[256,256], ws_10_.1: f32[256,256], ws_11_.1: f32[256,256], ws_12_.1: f32[256,256], ws_13_.1: f32[256,256], ws_14_.1: f32[256,256], ws_15_.1: f32[256,256], x.1: f32[16384,256]) -> (f32[256,256], f32[256,256], f32[256,256], f32[256,256], f32[256,256], /*index=5*/f32[256,256], f32[256,256], f32[256,256], f32[256,256], f32[256,256], /*index=10*/f32[256,256], f32[256,256], f32[256,256], f32[256,256], f32[256,256], /*index=15*/f32[256,256]) {
+  %ws_15_.1 = f32[256,256]{1,0} parameter(15), metadata={op_name="ws[15]"}
+  %ws_14_.1 = f32[256,256]{1,0} parameter(14), metadata={op_name="ws[14]"}
+  %ws_13_.1 = f32[256,256]{1,0} parameter(13), metadata={op_name="ws[13]"}
+  %ws_12_.1 = f32[256,256]{1,0} parameter(12), metadata={op_name="ws[12]"}
+  %ws_11_.1 = f32[256,256]{1,0} parameter(11), metadata={op_name="ws[11]"}
+  %ws_10_.1 = f32[256,256]{1,0} parameter(10), metadata={op_name="ws[10]"}
+  %ws_9_.1 = f32[256,256]{1,0} parameter(9), metadata={op_name="ws[9]"}
+  %ws_8_.1 = f32[256,256]{1,0} parameter(8), metadata={op_name="ws[8]"}
+  %ws_7_.1 = f32[256,256]{1,0} parameter(7), metadata={op_name="ws[7]"}
+  %ws_6_.1 = f32[256,256]{1,0} parameter(6), metadata={op_name="ws[6]"}
+  %ws_5_.1 = f32[256,256]{1,0} parameter(5), metadata={op_name="ws[5]"}
+  %ws_4_.1 = f32[256,256]{1,0} parameter(4), metadata={op_name="ws[4]"}
+  %ws_3_.1 = f32[256,256]{1,0} parameter(3), metadata={op_name="ws[3]"}
+  %ws_2_.1 = f32[256,256]{1,0} parameter(2), metadata={op_name="ws[2]"}
+  %ws_1_.1 = f32[256,256]{1,0} parameter(1), metadata={op_name="ws[1]"}
+  %x.1 = f32[16384,256]{1,0} parameter(16), metadata={op_name="x"}
+  %bitcast.32 = f32[32,512,256]{2,1,0} bitcast(%x.1)
+  %ws_0_.1 = f32[256,256]{1,0} parameter(0), metadata={op_name="ws[0]"}
+  %gemm_fusion_dot_general.47 = f32[16384,256]{1,0} fusion(%x.1, %ws_0_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.47_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.2.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.47)
+  %gemm_fusion_dot_general.48 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.47, %ws_1_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.48_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.4.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.48)
+  %gemm_fusion_dot_general.49 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.48, %ws_2_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.49_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.6.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.49)
+  %gemm_fusion_dot_general.50 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.49, %ws_3_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.50_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.8.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.50)
+  %gemm_fusion_dot_general.51 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.50, %ws_4_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.51_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.10.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.51)
+  %gemm_fusion_dot_general.52 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.51, %ws_5_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.52_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.12.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.52)
+  %gemm_fusion_dot_general.53 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.52, %ws_6_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.53_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.14.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.53)
+  %gemm_fusion_dot_general.54 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.53, %ws_7_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.54_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.16.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.54)
+  %gemm_fusion_dot_general.55 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.54, %ws_8_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.55_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.18.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.55)
+  %gemm_fusion_dot_general.56 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.55, %ws_9_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.56_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.20.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.56)
+  %gemm_fusion_dot_general.57 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.56, %ws_10_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.57_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.22.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.57)
+  %gemm_fusion_dot_general.58 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.57, %ws_11_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.58_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.24.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.58)
+  %gemm_fusion_dot_general.59 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.58, %ws_12_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.59_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.26.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.59)
+  %gemm_fusion_dot_general.60 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.59, %ws_13_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.60_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.28.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.60)
+  %gemm_fusion_dot_general.61 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.60, %ws_14_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.61_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %bitcast.30.0 = f32[32,512,256]{2,1,0} bitcast(%gemm_fusion_dot_general.61)
+  %gemm_fusion_dot_general.62 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.61, %ws_15_.1), kind=kCustom, calls=%fused_computation.1.gemm_fusion_dot_general.62_computation, metadata={op_name="jit(loss)/jvp()/dot_general" deduplicated_name="gemm_fusion_dot_general.47" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.15 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.62), kind=kLoop, calls=%fused_multiply.15, metadata={op_name="jit(loss)/jvp()/mul" stack_frame_id=4}
+  %bitcast.31.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.15)
+  %gemm_fusion_dot.31 = f32[32,256,256]{2,1,0} fusion(%bitcast.30.0, %bitcast.31.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.31_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.15 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.31), kind=kInput, calls=%fused_reduce.15, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.64 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.15, %ws_15_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.64_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.14 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.64, %gemm_fusion_dot_general.61), kind=kLoop, calls=%fused_multiply.14, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.29.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.14)
+  %gemm_fusion_dot.30 = f32[32,256,256]{2,1,0} fusion(%bitcast.28.0, %bitcast.29.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.30_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.14 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.30), kind=kInput, calls=%fused_reduce.14, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.66 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.14, %ws_14_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.66_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.13 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.66, %gemm_fusion_dot_general.60), kind=kLoop, calls=%fused_multiply.13, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.27.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.13)
+  %gemm_fusion_dot.29 = f32[32,256,256]{2,1,0} fusion(%bitcast.26.0, %bitcast.27.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.29_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.13 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.29), kind=kInput, calls=%fused_reduce.13, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.68 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.13, %ws_13_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.68_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.12 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.68, %gemm_fusion_dot_general.59), kind=kLoop, calls=%fused_multiply.12, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.25.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.12)
+  %gemm_fusion_dot.28 = f32[32,256,256]{2,1,0} fusion(%bitcast.24.0, %bitcast.25.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.28_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.12 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.28), kind=kInput, calls=%fused_reduce.12, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.70 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.12, %ws_12_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.70_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.11 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.70, %gemm_fusion_dot_general.58), kind=kLoop, calls=%fused_multiply.11, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.23.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.11)
+  %gemm_fusion_dot.27 = f32[32,256,256]{2,1,0} fusion(%bitcast.22.0, %bitcast.23.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.27_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.11 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.27), kind=kInput, calls=%fused_reduce.11, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.72 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.11, %ws_11_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.72_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.10 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.72, %gemm_fusion_dot_general.57), kind=kLoop, calls=%fused_multiply.10, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.21.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.10)
+  %gemm_fusion_dot.26 = f32[32,256,256]{2,1,0} fusion(%bitcast.20.0, %bitcast.21.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.26_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.10 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.26), kind=kInput, calls=%fused_reduce.10, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.74 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.10, %ws_10_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.74_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.9 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.74, %gemm_fusion_dot_general.56), kind=kLoop, calls=%fused_multiply.9, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.19.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.9)
+  %gemm_fusion_dot.25 = f32[32,256,256]{2,1,0} fusion(%bitcast.18.0, %bitcast.19.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.25_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.9 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.25), kind=kInput, calls=%fused_reduce.9, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.76 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.9, %ws_9_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.76_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.8 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.76, %gemm_fusion_dot_general.55), kind=kLoop, calls=%fused_multiply.8, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.17.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.8)
+  %gemm_fusion_dot.24 = f32[32,256,256]{2,1,0} fusion(%bitcast.16.0, %bitcast.17.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.24_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.8 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.24), kind=kInput, calls=%fused_reduce.8, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.78 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.8, %ws_8_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.78_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.7 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.78, %gemm_fusion_dot_general.54), kind=kLoop, calls=%fused_multiply.7, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.15.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.7)
+  %gemm_fusion_dot.23 = f32[32,256,256]{2,1,0} fusion(%bitcast.14.0, %bitcast.15.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.23_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.7 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.23), kind=kInput, calls=%fused_reduce.7, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.80 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.7, %ws_7_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.80_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.6 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.80, %gemm_fusion_dot_general.53), kind=kLoop, calls=%fused_multiply.6, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.13.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.6)
+  %gemm_fusion_dot.22 = f32[32,256,256]{2,1,0} fusion(%bitcast.12.0, %bitcast.13.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.22_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.6 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.22), kind=kInput, calls=%fused_reduce.6, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.82 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.6, %ws_6_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.82_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.5 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.82, %gemm_fusion_dot_general.52), kind=kLoop, calls=%fused_multiply.5, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.11.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.5)
+  %gemm_fusion_dot.21 = f32[32,256,256]{2,1,0} fusion(%bitcast.10.0, %bitcast.11.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.21_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.5 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.21), kind=kInput, calls=%fused_reduce.5, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.84 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.5, %ws_5_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.84_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.4 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.84, %gemm_fusion_dot_general.51), kind=kLoop, calls=%fused_multiply.4, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.9.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.4)
+  %gemm_fusion_dot.20 = f32[32,256,256]{2,1,0} fusion(%bitcast.8.0, %bitcast.9.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.20_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.4 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.20), kind=kInput, calls=%fused_reduce.4, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.86 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.4, %ws_4_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.86_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.3 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.86, %gemm_fusion_dot_general.50), kind=kLoop, calls=%fused_multiply.3, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.7.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.3)
+  %gemm_fusion_dot.19 = f32[32,256,256]{2,1,0} fusion(%bitcast.6.0, %bitcast.7.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.19_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.3 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.19), kind=kInput, calls=%fused_reduce.3, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.88 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.3, %ws_3_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.88_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.2 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.88, %gemm_fusion_dot_general.49), kind=kLoop, calls=%fused_multiply.2, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.5.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.2)
+  %gemm_fusion_dot.18 = f32[32,256,256]{2,1,0} fusion(%bitcast.4.0, %bitcast.5.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.18_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.2 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.18), kind=kInput, calls=%fused_reduce.2, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.90 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.2, %ws_2_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.90_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion.1 = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.90, %gemm_fusion_dot_general.48), kind=kLoop, calls=%fused_multiply.1, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.3.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion.1)
+  %gemm_fusion_dot.17 = f32[32,256,256]{2,1,0} fusion(%bitcast.2.0, %bitcast.3.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.17_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion.1 = f32[256,256]{1,0} fusion(%gemm_fusion_dot.17), kind=kInput, calls=%fused_reduce.1, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  %gemm_fusion_dot_general.92 = f32[16384,256]{1,0} fusion(%loop_multiply_fusion.1, %ws_1_.1), kind=kCustom, calls=%fused_computation.gemm_fusion_dot_general.92_computation, metadata={op_name="jit(loss)/transpose(jvp())/dot_general" deduplicated_name="gemm_fusion_dot_general.64" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %loop_multiply_fusion = f32[16384,256]{1,0} fusion(%gemm_fusion_dot_general.92, %gemm_fusion_dot_general.47), kind=kLoop, calls=%fused_multiply, metadata={op_name="jit(loss)/transpose(jvp())/mul" deduplicated_name="loop_multiply_fusion" stack_frame_id=3}
+  %bitcast.1.0 = f32[32,512,256]{2,1,0} bitcast(%loop_multiply_fusion)
+  %gemm_fusion_dot.16 = f32[32,256,256]{2,1,0} fusion(%bitcast.32, %bitcast.1.0), kind=kCustom, calls=%fused_computation.gemm_fusion_dot.16_computation, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="gemm_fusion_dot.16" stack_frame_id=2}, backend_config={"device_type":"DEVICE_TYPE_INVALID","force_earliest_schedule":false,"fusion_backend_config":{"block_level_fusion_config":{"group_size":0,"is_tma_allowed":false,"is_warp_specialization_allowed":false,"kpack":0,"mfma_size":0,"num_ctas":1,"num_stages":1,"num_tiles_per_pid":0,"num_warps":"2","output_tiles":[{"sizes":["1","16","8"]}],"sequential_tile_sizes":[],"waves_per_eu":0},"kind":"__triton_nested_gemm_fusion"},"operation_queue_id":"0","reification_cost":[]}
+  %input_reduce_fusion = f32[256,256]{1,0} fusion(%gemm_fusion_dot.16), kind=kInput, calls=%fused_reduce, metadata={op_name="jit(loss)/transpose(jvp())/transpose" deduplicated_name="input_reduce_fusion" stack_frame_id=2}
+  ROOT %tuple.1.0 = (f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=5*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=10*/f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, f32[256,256]{1,0}, /*index=15*/f32[256,256]{1,0}) tuple(%input_reduce_fusion, %input_reduce_fusion.1, %input_reduce_fusion.2, %input_reduce_fusion.3, %input_reduce_fusion.4, /*index=5*/%input_reduce_fusion.5, %input_reduce_fusion.6, %input_reduce_fusion.7, %input_reduce_fusion.8, %input_reduce_fusion.9, /*index=10*/%input_reduce_fusion.10, %input_reduce_fusion.11, %input_reduce_fusion.12, %input_reduce_fusion.13, %input_reduce_fusion.14, /*index=15*/%input_reduce_fusion.15)
+}
+

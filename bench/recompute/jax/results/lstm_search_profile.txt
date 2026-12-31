@@ -1,0 +1,65 @@
+Where the search's time goes on an unrolled LSTM (CUDA, autotuner off, 2026-12-30)
+
+Edifice LSTM, batch 32, length 64, hidden 256, 2 layers. The stack of the process running
+EXLA.Defn.Recompute.search/3 was sampled every 100 ms over the whole of mc_edifice.exs.
+
+                                         drops found again   drops replayed
+  search, 8 candidates                         432 s              412 s
+  in EXLA.MLIR.Module.compile                  365 s              358 s
+  in most_at_once/1 and held/2                  33 s               15 s
+
+The plain program compiles in 12 s, so a planned one takes XLA about 45 s. An earlier note in
+mamba_default_plan_planner_time_drop_at_peak.txt put about 270 s of a 373 s search in the
+planner. That was inferred from the plain compile time and is wrong: the planner is under a
+tenth of the search here.
+
+The search returns the plan of a start as it is on this model (92.5 MB against 96.7 MB plain)
+and on the GRU of the same shape (78.9 against 88.8, 729 s for 8 candidates).
+
+Why a candidate compiles slowly: the size of its program. The training step under five plans,
+with the lines of the program EXLA hands to XLA:
+
+  plan                        compiled in    memory     lines   barriers
+  plain                           12.0 s    96.7 MB     9,439        0
+  plan without options             6.4 s   101.3 MB    11,647      260
+  price 0.003                      6.2 s    92.5 MB    10,561      263
+  budget of zero                 127.8 s   110.1 MB   174,561    1,801
+  budget of zero, no marks       127.6 s   110.1 MB   174,561    1,801
+
+A plan as the cut leaves it is the size of the plain program and compiles faster. Dropping kept
+results down to a budget of zero makes the program 18 times as long: each state of the unrolled
+loop that is dropped is computed again from the one before it, which is dropped too. It also
+takes more memory than plain, so the search pays for candidates that cannot win. The marks play
+no part in the compile time.
+
+Replaying the drops: the candidates of a start are listed from one pass that drops kept results
+down to a budget of zero, and each candidate was then planned by dropping down to its own budget
+again. The pass now records its drops and a candidate follows them. The 15 CUDA searches of
+mc_more.sh and the 12 host searches of mc_step_host_schedulers.sh return the same memory with
+it, in the same time to within 6%.
+
+Passing over plans that are too large (`:max_growth`): for every candidate the 15 CUDA searches,
+the 12 host searches and the LSTM and GRU searches measured, the operations of its gradient
+over those of the gradient it was planned from, against the memory it took:
+
+  searches                               growth at the least memory   largest growth   memory there, over the least
+  dense, convolution, encoder (22)       1.5 to 3.1                   4.0              1.0 to 1.5
+  Mamba2, gated SSM                      3.8, 1.3                     3.8, 3.0         1.0 to 1.1
+  Mamba (3 sizes)                        1.3                          4.5 to 5.6       1.35 to 1.74
+  LSTM, GRU                              1.15, 1.1                    10 to 24         1.09 to 1.34
+
+No candidate past 4.1 times came within 9% of the least memory of its search, and none between
+5.6 and 10.4 times was seen. The search does not measure a candidate past 8 times.
+
+That alone took the LSTM search from 405 s to 41 s and left the GRU search at 392 s for 3
+candidates. A sampled profile of it: 330 s in the planner, finding every drop of the plan at a
+budget of zero for each start before its size could be judged, and 56 s in XLA. Without a budget
+the drops are now made 16 at a time, then 32, then 64, and a start is given up once its program
+is too large.
+
+  search    before             after              memory
+  LSTM      405 s, 8 measured   46 s, 3 measured   92.5 MB both
+  GRU       780 s, 8 measured  176 s, 3 measured   78.9 MB both
+
+The 27 other searches return the same memory from the same number of candidates, in the same
+time to within 5%. Under a budget of the caller every drop is still found.

@@ -1,0 +1,102 @@
+What the estimate leaves out, named. CUDA, autotuner off, 2026-12-30.
+Scripts: mc_offset.exs (what the estimate counts at its peak), the scheduler probe with
+PEAK_OF=dfs on the dumps of results/dumps/planned (the values alive at XLA's peak),
+mc_offset_sweep.sh (estimate against measured, 40 lowest estimates of two starts).
+
+1. Buffer by buffer (MiB)
+
+gelu 8x1024, batch 32768, searched plan: estimate 544, measured 664
+  estimate: 3 kept dots (128 each), 7 kept slices of the weights (4 each), 1 dot of the gradient
+            (128), 1 gradient of the weights (4)
+  XLA:      3 dots computed again (128 each), the dot of the gradient (128), a multiply of the
+            gradient that goes through a barrier (128), 5 gradients of the weights and a slice (24)
+gelu, plan without options: estimate 1056, measured 1156
+  estimate: 7 kept dots, 7 kept slices (28), 1 dot of the gradient, 1 gradient of the weights
+  XLA:      7 kept dots, the incoming gradient after the activation (128), the element-wise
+            operand of the dot that gives the gradient of the weights (128), small ones
+relu, searched plan: measured 660
+  XLA:      3 dots computed again, the incoming gradient that the next dot reads (128), that
+            dot's result (128), small ones
+encoder 4x512, searched plan: estimate 228, measured 284
+  XLA has one more result of 64 than the estimate: an element-wise result of the gradient.
+
+In each the estimate is short by one element-wise result of the gradient of the size of a
+layer's output, which a dot reads. The estimate counted only the dots and convs of the gradient.
+It is over by the slices of the weights it takes as kept from the start (XLA makes each when it
+is read).
+
+2. With element-wise results of the gradient that a dot or conv reads counted
+
+measured - estimate in MB over the candidates with the default copies and marks:
+
+                      before: min median max   error     after: min median max   error
+  gelu, no price      109.0  109.0  151.0     11.5%     -25.2  -25.2   16.8      2.3%
+  gelu, price 0.003   138.4  138.4  155.2     14.6%       4.1    4.2   21.0      0.4%
+  relu, no price      104.8  104.9  146.8     11.1%     -29.4  -29.4   12.6      2.7%
+  relu, price 0.003   134.2  134.2  151.0     14.2%       0.0    0.0   16.8      0.0%
+  encoder, no price     8.4   59.7   99.6     17.3%       8.4   17.9   67.1      5.6%
+  encoder, price       67.0   67.1  104.8     18.8%      67.0   67.1   67.1     18.8%
+
+The encoder with a price is still 67.1 MB (64 MiB) under on every candidate: one result of
+{64, 128, 2048}, not named yet. The -25 and -29 MB are the slices of the weights.
+
+The search finds the same plans as before on gelu_split 8 (822.1 MB), relu_split 8 (671.1),
+encoder 4x512 (297.8) and conv 8 (68.8).
+
+3. Two more terms (mc_offset_live.sh: the estimate by step next to the probe's list)
+
+encoder with a price: XLA's peak is the first step back through the feed-forward part. It holds
+the result of the layer (64), the incoming gradient (64) and an element-wise result of the
+gradient (64) at once. The estimate let the first two go before the third was made: it gave a
+merged operation a step of its own, where a compiler runs it inside the operation that takes its
+result. Now an operation that is merged reads its operands at the steps of its readers.
+
+The slices of the weights that are kept are now held from their first reader, not from the start.
+
+measured - estimate in MB, same sweep (the candidates are fewer: more of them share an estimate):
+
+                      min   median  max    error
+  gelu, no price       0.0    0.0   16.8    0.0%
+  gelu, price 0.003    4.1    4.2   21.0    0.4%
+  relu, no price      -4.2   -4.1   12.6    0.5%
+  relu, price 0.003    0.0    0.0   12.6    0.0%
+  encoder, no price   -7.4   -7.3   40.9    1.8%
+  encoder, price       4.1    4.1    4.2    1.1%
+
+The search (mc_more.sh, 15 models) finds the same memory or less than before: encoder 4x512
+297.8 -> 288.4 MB, encoder_split 4x512 335.5 -> 302.0, gated SSM 48.2 -> 44.3, mamba2 95.4 -> 93.2,
+the other eleven unchanged.
+
+4. Mamba (mc_edifice_offset_live.sh, 2 layers, length 64, batch 32, width 256), MiB
+
+  plan         estimate  measured  the estimate counts at its peak   XLA holds at its peak
+  no options     1471      1824    22 kept pads of 64                33 results of 64, 15 of them of reductions
+  price 0.003     739       563    11 pads computed again            8 results of 64: 3 of reductions, 5 element-wise
+
+XLA merges a pad into its reader and keeps the result of a reduction in memory. The lists of
+recompute.ex have both the other way round.
+
+5. The compiler says what it merges (__merges__/1 and __merge_limit__/0, answered by EXLA)
+
+The plan without options, MB (plain): mamba 2 layers 1913.0 -> 597.8 (1026.4), 4 layers
+3444.2 -> 638.2 (1916.3), length 256 9799.0 -> 4137.8 (7596.3). Slices and reshapes may now be
+computed again without a price, as pads may with EXLA.
+
+With everything XLA merges taken as free the estimate of those plans fell to a tenth of what is
+measured: XLA stops merging an operation once it would be repeated too often (15 copies on the
+host, fusion_node_indexing_evaluation.cc; a size limit and a cost model on a GPU,
+gpu_hlo_cost_analysis.cc), and a scan that reads each stage at two offsets doubles the count per
+stage. With that count in the estimate, MiB, plan without options, CUDA:
+
+  model                        no limit   15    31    63   measured
+  mamba 2 layers, length 64        65    765   697   441     570
+  mamba 4 layers, length 64       102    802   734   478     609
+  mamba 2 layers, length 256      259   4084  2565  3556    3946
+  mamba2 2 layers                 100    111   115   108     127
+  gated SSM 2 layers               53     53    53    53      48
+
+EXLA says 15. No value fits all five and the estimate is not monotonic in it.
+
+The sweep of section 3 with both: median error 0.0% to 0.4% on the six rows.
+The search (mc_more.sh), MB, before the callback -> with it and the limit: mamba2 93.2 -> 88.4,
+encoder 4x512 288.4 -> 297.8, encoder_split 4x512 302.0 -> 318.8, the other twelve unchanged.

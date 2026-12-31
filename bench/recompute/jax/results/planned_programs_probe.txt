@@ -1,0 +1,35 @@
+# Planned gradients scored by the scheduler probe (XLA's heap simulator, MiB). CUDA, autotuner off.
+# gelu and relu: 8 layers, width 1024, batch 32768. encoder: 4 layers, width 512, batch 64.
+# Modes: plain; default (default plan); marks (searched plan, EXLA acts on marks); ignored (same plan and marks, EXLA leaves them alone); nomarks (searched plan, nothing marked).
+# Memory XLA reported when compiling (MB):
+encoder plain: 1330.6 MB
+gelu plain: 2030.0 MB
+relu plain: 1224.7 MB
+encoder default: 915.4 MB
+gelu default: 1212.2 MB
+relu default: 1212.2 MB
+encoder marks: 297.8 MB
+gelu marks: 696.3 MB
+relu marks: 692.1 MB
+encoder ignored: 654.3 MB
+gelu ignored: 1409.3 MB
+relu ignored: 755.0 MB
+encoder nomarks: 553.6 MB
+gelu nomarks: 1275.1 MB
+relu nomarks: 755.0 MB
+# program instructions | list dfs post-order | cheapest of the three | list-lazy-eager backward-eager local-search-from-four repair-from-five (LOCAL_SAMPLE=400 LOCAL_SWEEPS=3)
+encoder_default    445 |    973.0    973.0    973.0 |    973.0 |    973.0    973.0    973.0    973.0
+encoder_ignored    978 |    736.0   1240.0   1088.0 |    736.0 |   1024.0   1072.0    736.0    736.0
+encoder_marks     1082 |    436.0    436.0    436.0 |    436.0 |    436.0    436.0    436.0    436.0
+encoder_nomarks   1015 |    610.0   1240.0   1088.0 |    610.0 |   1024.0   1072.0    608.0    608.0
+encoder_plain      269 |   1417.0   1417.0   1465.0 |   1417.0 |   1417.0   1401.0   1414.0   1401.0
+gelu_default       131 |   1328.0   1328.0   1328.0 |   1328.0 |   1328.0   1328.0   1328.0   1328.0
+gelu_ignored       183 |   1728.0   1488.0   2336.0 |   1488.0 |   1728.0   2464.0   1360.0   1360.0
+gelu_marks         217 |    948.0    948.0    948.0 |    948.0 |    948.0    948.0    948.0    948.0
+gelu_nomarks       191 |   1728.0   1376.0   2336.0 |   1376.0 |   1728.0   2464.0   1248.0   1364.0
+gelu_plain          61 |   2096.0   2336.0   2208.0 |   2096.0 |   2096.0   2224.0   2096.0   2096.0
+relu_default       114 |   1316.0   1316.0   1316.0 |   1316.0 |   1316.0   1316.0   1316.0   1316.0
+relu_ignored       167 |    884.0   1492.0   2208.0 |    884.0 |    884.0    884.0    880.0    884.0
+relu_marks         198 |    824.0    824.0    824.0 |    824.0 |    824.0    824.0    824.0    824.0
+relu_nomarks       167 |    992.0   1248.0   2208.0 |    992.0 |    880.0    880.0    880.0    880.0
+relu_plain          54 |   1328.0   2224.0   2096.0 |   1328.0 |   1328.0   1328.0   1328.0   1328.0

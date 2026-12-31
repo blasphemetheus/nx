@@ -1,0 +1,65 @@
+Local search under smaller budgets (LOCAL_SAMPLE instructions per sweep, LOCAL_SWEEPS sweeps).
+Columns: program, instructions, cheapest of XLA's three, list-lazy-eager, local search from XLA's pick, local search from the best of four (MiB), ms for the last.
+
+budget 25_1
+relu16_barrier_inputs.pre.txt         377    792.25    312.50    776.25    312.50      18.0
+relu16_barrier.pre.txt               4017    298.25     95.50    298.25     95.50      68.9
+relu16_barrier_side.pre.txt          2655    317.50     95.50    317.50     95.50      70.2
+relu16_barrier_token.pre.txt         4497    420.75     95.50    420.75     95.50      79.6
+relu16_barrier_token_side.pre.txt    3135    559.50     95.50    559.50     95.50      70.4
+relu16_token_rev.pre.txt             4497    325.25     95.50    325.25     95.50      72.8
+relu4_262144_deferred.pre.txt          49   8260.00   7236.00   8260.00   6212.00       0.6
+relu4_262144_fused.pre.txt             43   6220.00   6212.00   6204.00   6212.00       0.5
+relu8_262144_deferred.pre.txt          97  16468.00  11348.00  16468.00  11348.00       1.8
+relu8_262144_fused.pre.txt             79  10344.00  10324.00  10328.00  10324.00       1.5
+scale_random_16000.txt              18056     11.23     11.22     11.23     11.22     385.8
+scale_ckpt_16000.txt                13003    238.00    238.00    238.00    238.00     278.8
+synthetic: better on 52 of 360, mean ratio 0.984, mean ms 1.5
+
+budget 50_1
+relu16_barrier_inputs.pre.txt         377    792.25    312.50    712.25    312.25      22.2
+relu16_barrier.pre.txt               4017    298.25     95.50    298.25     95.50      85.6
+relu16_barrier_side.pre.txt          2655    317.50     95.50    317.50     95.50      89.4
+relu16_barrier_token.pre.txt         4497    420.75     95.50    420.75     95.50      99.8
+relu16_barrier_token_side.pre.txt    3135    559.50     95.50    559.50     95.50      78.8
+relu16_token_rev.pre.txt             4497    325.25     95.50    325.25     95.50      95.8
+relu4_262144_deferred.pre.txt          49   8260.00   7236.00   8260.00   6212.00       0.6
+relu4_262144_fused.pre.txt             43   6220.00   6212.00   6204.00   6212.00       0.5
+relu8_262144_deferred.pre.txt          97  16468.00  11348.00  16468.00  10324.00       2.5
+relu8_262144_fused.pre.txt             79  10344.00  10324.00  10328.00  10324.00       1.8
+scale_random_16000.txt              18056     11.23     11.22     11.23     11.22     771.6
+scale_ckpt_16000.txt                13003    238.00    238.00    238.00    238.00     437.2
+synthetic: better on 57 of 360, mean ratio 0.982, mean ms 2.5
+
+budget 50_3
+relu16_barrier_inputs.pre.txt         377    792.25    312.50    664.25    312.25      27.7
+relu16_barrier.pre.txt               4017    298.25     95.50    298.25     95.50      87.0
+relu16_barrier_side.pre.txt          2655    317.50     95.50    317.50     95.50      89.6
+relu16_barrier_token.pre.txt         4497    420.75     95.50    420.75     95.50     100.1
+relu16_barrier_token_side.pre.txt    3135    559.50     95.50    559.50     95.50      80.0
+relu16_token_rev.pre.txt             4497    325.25     95.50    325.25     95.50      96.0
+relu4_262144_deferred.pre.txt          49   8260.00   7236.00   8260.00   6212.00       0.9
+relu4_262144_fused.pre.txt             43   6220.00   6212.00   6204.00   6212.00       0.5
+relu8_262144_deferred.pre.txt          97  16468.00  11348.00  16468.00  10324.00       3.8
+relu8_262144_fused.pre.txt             79  10344.00  10324.00  10328.00  10324.00       1.8
+scale_random_16000.txt              18056     11.23     11.22     11.23     11.22     755.8
+scale_ckpt_16000.txt                13003    238.00    238.00    238.00    238.00     440.0
+synthetic: better on 57 of 360, mean ratio 0.981, mean ms 2.7
+
+budget 100_2
+relu16_barrier_inputs.pre.txt         377    792.25    312.50    632.25    312.25      41.5
+relu16_barrier.pre.txt               4017    298.25     95.50    298.25     95.50     112.3
+relu16_barrier_side.pre.txt          2655    317.50     95.50    317.50     95.50     120.4
+relu16_barrier_token.pre.txt         4497    420.75     95.50    420.75     95.50     132.8
+relu16_barrier_token_side.pre.txt    3135    559.50     95.50    559.50     95.50     100.5
+relu16_token_rev.pre.txt             4497    325.25     95.50    325.25     95.50     130.2
+relu4_262144_deferred.pre.txt          49   8260.00   7236.00   8260.00   6212.00       0.9
+relu4_262144_fused.pre.txt             43   6220.00   6212.00   6204.00   6212.00       0.5
+relu8_262144_deferred.pre.txt          97  16468.00  11348.00  16468.00  10324.00       3.8
+relu8_262144_fused.pre.txt             79  10344.00  10324.00  10328.00  10324.00       1.8
+scale_random_16000.txt              18056     11.23     11.22     11.23     11.22    1475.7
+scale_ckpt_16000.txt                13003    238.00    238.00    238.00    238.00     849.8
+synthetic: better on 61 of 360, mean ratio 0.981, mean ms 4.8
+
+budget 400_3 (default)
+synthetic: better on 68 of 360, mean ratio 0.977, mean ms 18.1

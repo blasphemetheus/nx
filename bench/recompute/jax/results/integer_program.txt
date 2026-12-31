@@ -1,0 +1,5 @@
+autoencoder.problem: 29 instructions, optimal, 228.00 MiB, lower bound 228.0
+conv8.problem: 54 instructions, optimal, 488.25 MiB, lower bound 488.25
+relu4_262144_deferred.problem: 23 instructions, optimal, 5236.00 MiB, lower bound 5235.84
+relu4_262144_fused.problem: 20 instructions, optimal, 5200.00 MiB, lower bound 5200.0
+relu8.problem: 38 instructions, optimal, 144.25 MiB, lower bound 144.25

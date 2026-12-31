@@ -1,0 +1,279 @@
+
+all: 18 graphs, exact optimum known for 6, XLA's pick over the optimum on those: 1.066
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  segments          8       10        0     0.73      1.0     0.73    0.991      6/6
+  coarse            2       15        1     0.99    1.109    0.984    0.991      5/6
+  back_e            8        9        1    0.733    1.061     0.73    0.991      5/6
+  local4            8       10        0     0.73      1.0     0.73    0.991      5/6
+  repair4           8       10        0     0.73      1.0     0.73    0.991      5/6
+  genetic           8       10        0    0.733      1.0    0.733    0.991      5/6
+  given_rev         8       10        0    0.773      1.0    0.773    0.991      5/6
+  anneal            8       10        0    0.862      1.0    0.862    0.991      5/6
+  back              6        5        7    0.953    1.499    0.912    0.991      4/6
+  random            4        6        8    1.091    1.559     0.97    0.991      5/6
+  beam              7       10        1    0.931    1.606    0.897    0.991      4/6
+  rollout           7       10        1    0.934    1.606      0.9    0.991      4/6
+  sweep             7       11        0    0.905      1.0    0.905      1.0      4/6
+  frontier          7       10        1    0.943    1.656    0.907      1.0      4/6
+  ahead             7       10        1    0.962    1.656    0.926      1.0      4/6
+  slack             8       10        0    0.738      1.0    0.738      1.0      4/6
+  outputs           8       10        0    0.746      1.0    0.746      1.0      4/6
+  small             8       10        0    0.746      1.0    0.746      1.0      4/6
+  repair            7       11        0    0.854      1.0    0.854      1.0      4/6
+  lazy              3       14        1    0.923    1.115    0.917      1.0      3/6
+  jitter            4       11        3    1.045    1.919    0.958      1.0      4/6
+  death             2        2       14    1.236    2.344     0.96      1.0      1/6
+  local             3       15        0    0.963      1.0    0.963      1.0      4/6
+  sethi             2        3       13    1.322    1.938     0.97      1.0      1/6
+  mincut            1       17        0    0.994      1.0    0.994      1.0      4/6
+  bfs               1        2       15    1.234    2.509      1.0      1.0      1/6
+  eager             0       18        0      1.0      1.0      1.0      1.0      4/6
+  frontend          0        1       17      1.8    3.574      1.0      1.0      0/6
+  honest            0        1       17    1.633    2.823      1.0      1.0      0/6
+  liu               0        1       17    1.828    3.689      1.0      1.0      0/6
+  spectral          0        1       17    1.607    2.768      1.0      1.0      0/6
+
+: 10 graphs, exact optimum known for 4, XLA's pick over the optimum on those: 1.0
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  ahead             0       10        0      1.0      1.0      1.0      1.0      4/4
+  anneal            0       10        0      1.0      1.0      1.0      1.0      4/4
+  back              0        5        5    1.062    1.499      1.0      1.0      3/4
+  back_e            0        9        1    1.006    1.061      1.0      1.0      4/4
+  beam              0       10        0      1.0      1.0      1.0      1.0      4/4
+  bfs               0        2        8    1.043    1.109      1.0      1.0      1/4
+  coarse            0        9        1    1.011    1.109      1.0      1.0      3/4
+  death             0        2        8    1.043    1.109      1.0      1.0      1/4
+  eager             0       10        0      1.0      1.0      1.0      1.0      4/4
+  frontend          0        1        9    1.392    1.938      1.0      1.0      0/4
+  frontier          0       10        0      1.0      1.0      1.0      1.0      4/4
+  genetic           0       10        0      1.0      1.0      1.0      1.0      4/4
+  given_rev         0       10        0      1.0      1.0      1.0      1.0      4/4
+  honest            0        1        9    1.392    1.938      1.0      1.0      0/4
+  jitter            0       10        0      1.0      1.0      1.0      1.0      4/4
+  lazy              0        9        1    1.011    1.115      1.0      1.0      3/4
+  liu               0        1        9    1.392    1.938      1.0      1.0      0/4
+  local             0       10        0      1.0      1.0      1.0      1.0      4/4
+  local4            0       10        0      1.0      1.0      1.0      1.0      4/4
+  mincut            0       10        0      1.0      1.0      1.0      1.0      4/4
+  outputs           0       10        0      1.0      1.0      1.0      1.0      4/4
+  random            0        6        4    1.062    1.334      1.0      1.0      4/4
+  repair            0       10        0      1.0      1.0      1.0      1.0      4/4
+  repair4           0       10        0      1.0      1.0      1.0      1.0      4/4
+  rollout           0       10        0      1.0      1.0      1.0      1.0      4/4
+  segments          0       10        0      1.0      1.0      1.0      1.0      4/4
+  sethi             0        2        8    1.362    1.938      1.0      1.0      1/4
+  slack             0       10        0      1.0      1.0      1.0      1.0      4/4
+  small             0       10        0      1.0      1.0      1.0      1.0      4/4
+  spectral          0        1        9    1.392    1.938      1.0      1.0      0/4
+  sweep             0       10        0      1.0      1.0      1.0      1.0      4/4
+
+relu16: 1 graphs, exact optimum known for 0, XLA's pick over the optimum on those: -
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  back_e            1        0        0    0.257    0.257    0.257      1.0      0/0
+  local4            1        0        0    0.257    0.257    0.257      1.0      0/0
+  repair4           1        0        0    0.257    0.257    0.257      1.0      0/0
+  segments          1        0        0    0.257    0.257    0.257      1.0      0/0
+  slack             1        0        0    0.257    0.257    0.257      1.0      0/0
+  genetic           1        0        0    0.292    0.292    0.292      1.0      0/0
+  repair            1        0        0    0.314    0.314    0.314      1.0      0/0
+  outputs           1        0        0    0.315    0.315    0.315      1.0      0/0
+  small             1        0        0    0.315    0.315    0.315      1.0      0/0
+  given_rev         1        0        0    0.428    0.428    0.428      1.0      0/0
+  beam              1        0        0    0.981    0.981    0.981      1.0      0/0
+  frontier          1        0        0    0.981    0.981    0.981      1.0      0/0
+  rollout           1        0        0    0.981    0.981    0.981      1.0      0/0
+  sweep             1        0        0    0.981    0.981    0.981      1.0      0/0
+  ahead             1        0        0    0.982    0.982    0.982      1.0      0/0
+  anneal            1        0        0    0.987    0.987    0.987      1.0      0/0
+  back              0        0        1    1.095    1.095      1.0      1.0      0/0
+  bfs               0        0        1     1.93     1.93      1.0      1.0      0/0
+  coarse            0        1        0      1.0      1.0      1.0      1.0      0/0
+  death             0        0        1    2.344    2.344      1.0      1.0      0/0
+  eager             0        1        0      1.0      1.0      1.0      1.0      0/0
+  frontend          0        0        1    3.574    3.574      1.0      1.0      0/0
+  honest            0        0        1    2.823    2.823      1.0      1.0      0/0
+  jitter            0        0        1    1.332    1.332      1.0      1.0      0/0
+  lazy              0        1        0      1.0      1.0      1.0      1.0      0/0
+  liu               0        0        1    3.689    3.689      1.0      1.0      0/0
+  local             0        1        0      1.0      1.0      1.0      1.0      0/0
+  mincut            0        1        0      1.0      1.0      1.0      1.0      0/0
+  random            0        0        1    1.446    1.446      1.0      1.0      0/0
+  sethi             0        0        1    1.914    1.914      1.0      1.0      0/0
+  spectral          0        0        1    2.768    2.768      1.0      1.0      0/0
+
+relu16_barrier: 3 graphs, exact optimum known for 0, XLA's pick over the optimum on those: -
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  back_e            3        0        0    0.265    0.376    0.265      1.0      0/0
+  local4            3        0        0    0.265    0.376    0.265      1.0      0/0
+  repair4           3        0        0    0.265    0.376    0.265      1.0      0/0
+  segments          3        0        0    0.265    0.376    0.265      1.0      0/0
+  slack             3        0        0    0.265    0.376    0.265      1.0      0/0
+  genetic           3        0        0    0.275    0.376    0.275      1.0      0/0
+  outputs           3        0        0    0.279    0.376    0.279      1.0      0/0
+  small             3        0        0    0.279    0.376    0.279      1.0      0/0
+  given_rev         3        0        0    0.386    0.458    0.386      1.0      0/0
+  beam              3        0        0    0.652    0.928    0.652      1.0      0/0
+  frontier          3        0        0    0.659    0.928    0.659      1.0      0/0
+  anneal            3        0        0    0.664    0.934    0.664      1.0      0/0
+  rollout           3        0        0    0.665    0.928    0.665      1.0      0/0
+  sweep             3        0        0    0.665    0.928    0.665      1.0      0/0
+  repair            3        0        0    0.711     0.98    0.711      1.0      0/0
+  back              2        0        1    0.728    1.036    0.716      1.0      0/0
+  ahead             3        0        0    0.769    0.929    0.769      1.0      0/0
+  lazy              1        2        0    0.792      1.0    0.792      1.0      0/0
+  death             1        0        2    1.367    2.218    0.809      1.0      0/0
+  sethi             1        0        2    1.308    1.812    0.875      1.0      0/0
+  jitter            2        0        1    0.992    1.312    0.888      1.0      0/0
+  local             1        2        0    0.896      1.0    0.896      1.0      0/0
+  random            1        0        2    1.132    1.371    0.944      1.0      0/0
+  mincut            1        2        0    0.966      1.0    0.966      1.0      0/0
+  bfs               0        0        3    1.387    1.826      1.0      1.0      0/0
+  coarse            0        3        0      1.0      1.0      1.0      1.0      0/0
+  eager             0        3        0      1.0      1.0      1.0      1.0      0/0
+  frontend          0        0        3    2.376    3.382      1.0      1.0      0/0
+  honest            0        0        3     1.98    2.671      1.0      1.0      0/0
+  liu               0        0        3    2.452    3.491      1.0      1.0      0/0
+  spectral          0        0        3    1.887     2.51      1.0      1.0      0/0
+
+relu16_barrier_token: 1 graphs, exact optimum known for 0, XLA's pick over the optimum on those: -
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  anneal            1        0        0    0.134    0.134    0.134      1.0      0/0
+  back_e            1        0        0    0.134    0.134    0.134      1.0      0/0
+  genetic           1        0        0    0.134    0.134    0.134      1.0      0/0
+  lazy              1        0        0    0.134    0.134    0.134      1.0      0/0
+  local4            1        0        0    0.134    0.134    0.134      1.0      0/0
+  outputs           1        0        0    0.134    0.134    0.134      1.0      0/0
+  repair4           1        0        0    0.134    0.134    0.134      1.0      0/0
+  segments          1        0        0    0.134    0.134    0.134      1.0      0/0
+  slack             1        0        0    0.134    0.134    0.134      1.0      0/0
+  small             1        0        0    0.134    0.134    0.134      1.0      0/0
+  given_rev         1        0        0    0.222    0.222    0.222      1.0      0/0
+  beam              1        0        0    0.493    0.493    0.493      1.0      0/0
+  frontier          1        0        0    0.509    0.509    0.509      1.0      0/0
+  rollout           1        0        0    0.509    0.509    0.509      1.0      0/0
+  ahead             1        0        0    0.522    0.522    0.522      1.0      0/0
+  sweep             1        0        0    0.522    0.522    0.522      1.0      0/0
+  repair            1        0        0    0.552    0.552    0.552      1.0      0/0
+  back              1        0        0    0.568    0.568    0.568      1.0      0/0
+  local             1        0        0    0.641    0.641    0.641      1.0      0/0
+  jitter            1        0        0    0.721    0.721    0.721      1.0      0/0
+  random            1        0        0    0.902    0.902    0.902      1.0      0/0
+  bfs               0        0        1     1.04     1.04      1.0      1.0      0/0
+  coarse            0        1        0      1.0      1.0      1.0      1.0      0/0
+  death             0        0        1    1.113    1.113      1.0      1.0      0/0
+  eager             0        1        0      1.0      1.0      1.0      1.0      0/0
+  frontend          0        0        1    1.854    1.854      1.0      1.0      0/0
+  honest            0        0        1    1.464    1.464      1.0      1.0      0/0
+  liu               0        0        1    1.913    1.913      1.0      1.0      0/0
+  mincut            0        1        0      1.0      1.0      1.0      1.0      0/0
+  sethi             0        0        1    1.123    1.123      1.0      1.0      0/0
+  spectral          0        0        1    1.375    1.375      1.0      1.0      0/0
+
+relu16_token: 1 graphs, exact optimum known for 0, XLA's pick over the optimum on those: -
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  back_e            1        0        0    0.231    0.231    0.231      1.0      0/0
+  genetic           1        0        0    0.231    0.231    0.231      1.0      0/0
+  local4            1        0        0    0.231    0.231    0.231      1.0      0/0
+  repair4           1        0        0    0.231    0.231    0.231      1.0      0/0
+  segments          1        0        0    0.231    0.231    0.231      1.0      0/0
+  slack             1        0        0    0.231    0.231    0.231      1.0      0/0
+  outputs           1        0        0    0.283    0.283    0.283      1.0      0/0
+  small             1        0        0    0.283    0.283    0.283      1.0      0/0
+  repair            1        0        0    0.384    0.384    0.384      1.0      0/0
+  given_rev         1        0        0    0.385    0.385    0.385      1.0      0/0
+  anneal            1        0        0    0.692    0.692    0.692      1.0      0/0
+  sethi             1        0        0    0.836    0.836    0.836      1.0      0/0
+  sweep             1        0        0    0.944    0.944    0.944      1.0      0/0
+  back              1        0        0    0.983    0.983    0.983      1.0      0/0
+  ahead             0        0        1    1.656    1.656      1.0      1.0      0/0
+  beam              0        0        1    1.606    1.606      1.0      1.0      0/0
+  bfs               0        0        1    2.509    2.509      1.0      1.0      0/0
+  coarse            0        1        0      1.0      1.0      1.0      1.0      0/0
+  death             0        0        1    1.819    1.819      1.0      1.0      0/0
+  eager             0        1        0      1.0      1.0      1.0      1.0      0/0
+  frontend          0        0        1     3.21     3.21      1.0      1.0      0/0
+  frontier          0        0        1    1.656    1.656      1.0      1.0      0/0
+  honest            0        0        1    2.535    2.535      1.0      1.0      0/0
+  jitter            0        0        1    1.919    1.919      1.0      1.0      0/0
+  lazy              0        1        0      1.0      1.0      1.0      1.0      0/0
+  liu               0        0        1    3.313    3.313      1.0      1.0      0/0
+  local             0        1        0      1.0      1.0      1.0      1.0      0/0
+  mincut            0        1        0      1.0      1.0      1.0      1.0      0/0
+  random            0        0        1    1.559    1.559      1.0      1.0      0/0
+  rollout           0        0        1    1.606    1.606      1.0      1.0      0/0
+  spectral          0        0        1    2.486    2.486      1.0      1.0      0/0
+
+relu4_262144: 2 graphs, exact optimum known for 2, XLA's pick over the optimum on those: 1.197
+  rule       better equal worse   mean   worst  as a fourth  as a fifth  optimal
+  coarse            2        0        0    0.858    0.998    0.858    0.918      2/2
+  segments          2        0        0    0.858    0.998    0.858    0.918      2/2
+  anneal            2        0        0    0.859    0.998    0.859    0.918      1/2
+  back              2        0        0    0.859    0.998    0.859    0.918      1/2
+  back_e            2        0        0    0.859    0.998    0.859    0.918      1/2
+  genetic           2        0        0    0.859    0.998    0.859    0.918      1/2
+  given_rev         2        0        0    0.859    0.998    0.859    0.918      1/2
+  local4            2        0        0    0.859    0.998    0.859    0.918      1/2
+  random            2        0        0    0.859    0.998    0.859    0.918      1/2
+  repair4           2        0        0    0.859    0.998    0.859    0.918      1/2
+  beam              2        0        0    0.859    0.998    0.859    0.919      0/2
+  rollout           2        0        0     0.86    0.999     0.86    0.919      0/2
+  ahead             2        0        0    0.926    0.999    0.926    0.996      0/2
+  frontier          2        0        0    0.926    0.999    0.926    0.996      0/2
+  sweep             1        1        0    0.927      1.0    0.927    0.996      0/2
+  outputs           2        0        0    0.929    0.998    0.929      1.0      0/2
+  slack             2        0        0    0.929    0.998    0.929      1.0      0/2
+  small             2        0        0    0.929    0.998    0.929      1.0      0/2
+  death             1        0        1    1.222    1.584     0.93      1.0      0/2
+  jitter            1        1        0     0.93      1.0     0.93      1.0      0/2
+  repair            1        1        0    0.998      1.0    0.998      1.0      0/2
+  lazy              1        1        0    0.999      1.0    0.999      1.0      0/2
+  bfs               1        0        1     1.07    1.141      1.0      1.0      0/2
+  local             1        1        0      1.0      1.0      1.0      1.0      0/2
+  eager             0        2        0      1.0      1.0      1.0      1.0      0/2
+  frontend          0        0        2    1.359    1.584      1.0      1.0      0/2
+  honest            0        0        2    1.359    1.584      1.0      1.0      0/2
+  liu               0        0        2    1.359    1.584      1.0      1.0      0/2
+  mincut            0        2        0      1.0      1.0      1.0      1.0      0/2
+  sethi             0        1        1    1.194    1.388      1.0      1.0      0/2
+  spectral          0        0        2    1.359    1.584      1.0      1.0      0/2
+
+gates over 18 graphs, 7 of which have an order at least 2% below XLA's pick
+  skip when pick equals the lower bound: skips 0, of which 0 had a gain
+  skip when XLA's three within 10% of each other: skips 3, of which 0 had a gain
+
+milliseconds in the replay, all graphs (search rules include their starting orders)
+  post       2
+  bfs        14
+  given_rev  23
+  xla        27
+  frontend   28
+  death      32
+  liu        43
+  sethi      66
+  frontier   79
+  back       130
+  list       189
+  back_e     203
+  pick       237
+  mincut     264
+  coarse     272
+  lazy       293
+  slack      325
+  ahead      333
+  sweep      338
+  eager      347
+  jitter     595
+  beam       693
+  spectral   911
+  repair4    1537
+  small      6765
+  outputs    6781
+  honest     7035
+  random     9318
+  rollout    10601
+  repair     17521
+  segments   22663
+  anneal     26815
+  local4     29280
+  genetic    32028
+  local      32416

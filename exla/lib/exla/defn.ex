@@ -267,11 +267,18 @@ defmodule EXLA.Defn do
          used_inputs,
          to_computation
        ) do
+    given_options = options
     {cache, options} = Keyword.pop(options, :cache, true)
     {hooks, options} = Keyword.pop(options, :hooks, %{})
 
     {debug?, options} = Keyword.pop(options, :debug, false)
     {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
+    {release_early, options} = Keyword.pop(options, :release_early, [:marks])
+
+    # The gradients of the function are planned with `:recompute` as it is
+    # traced, so the option also tells one traced expression from another.
+    # `true` is searched for once the shapes of the arguments are known.
+    {recompute, options} = Keyword.pop(options, :recompute, false)
 
     {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
     client = EXLA.Client.fetch!(client_name)
@@ -308,10 +315,37 @@ defmodule EXLA.Defn do
             "buffer donation is not currently supported with sharded execution"
     end
 
+    search =
+      case recompute do
+        true -> []
+        {:search, search} -> search
+        _ -> nil
+      end
+
+    # One plan for every gradient is kept only if it takes less memory than
+    # the gradients as they were traced.
+    replan? = search != nil or is_list(recompute)
+
+    recompute =
+      cond do
+        search ->
+          found = EXLA.Defn.Recompute.__search__(key, args_key, vars, fun, search, given_options)
+          if options[:module_compilation] == :recompute, do: throw({:recompute, found})
+          found.options
+
+        replan? ->
+          EXLA.Defn.Recompute.__guard__(key, args_key, vars, fun, recompute, given_options)
+
+        true ->
+          recompute
+      end
+
     disk_key = %{
       client: client.name,
       args: args_key,
       lazy_transfers: lazy_transfers,
+      release_early: release_early,
+      recompute: recompute,
       hooks: Map.keys(hooks),
       options: options
     }
@@ -325,10 +359,34 @@ defmodule EXLA.Defn do
           {{cache_fun, cache_fun}, Keyword.delete(options, EXLA)}
         end
 
+      trace = fn ->
+        # A plan given for each gradient is in the function as it is
+        # traced. One found by the search, or kept by the comparison with
+        # the plain gradients, replaces the plan the function is traced with.
+        expr =
+          if replan? do
+            early = EXLA.__early__(given_options)
+
+            Nx.Defn.Recompute.apply(fun.(vars), recompute,
+              early: early,
+              again: false,
+              compiler: EXLA
+            )
+          else
+            fun.(vars)
+          end
+
+        case release_early do
+          false -> expr
+          true -> EXLA.Defn.ReleaseEarly.apply(expr, [:products, :outputs])
+          kinds when is_list(kinds) -> EXLA.Defn.ReleaseEarly.apply(expr, kinds)
+        end
+      end
+
       {eval_time, {expr, {ref, outputs, {used_inputs, defined_io_calls}}}} =
         :timer.tc(fn ->
-          expr_cache_fun.({key, args_key, lazy_transfers}, fn ->
-            expr = fun.(vars)
+          expr_cache_fun.({key, args_key, lazy_transfers, release_early, recompute}, fn ->
+            expr = trace.()
 
             inputs_and_io_calls =
               Outfeed.used_inputs_and_io_calls(expr, used_inputs, lazy_transfers)
@@ -355,9 +413,17 @@ defmodule EXLA.Defn do
 
       outfeed = Outfeed.new(hooks, defined_io_calls)
 
+      # A candidate of the `:recompute` option is compiled to an executable
+      # to be measured, which is the compilation the function gets if the
+      # candidate is kept.
+      comp_options =
+        if options[:module_compilation] == :to_executable,
+          do: Keyword.delete(options, :module_compilation),
+          else: options
+
       comp_key =
         {ref, client.name, outfeed.used_io_call_names, lazy_transfers,
-         device_agnostic(options, client, mesh)}
+         device_agnostic(comp_options, client, mesh)}
 
       {comp_time, {evaled, {xla_time, executable, inputs_and_typespecs, outfeed}}} =
         :timer.tc(fn ->
@@ -381,7 +447,7 @@ defmodule EXLA.Defn do
                 |> then(&Typespec.tensor(&1.type, &1.shape))
               end)
 
-            expr = expr || fun.(vars)
+            expr = expr || trace.()
             expr = Nx.Defn.Composite.traverse(expr, &Nx.devectorize/1)
             callback_pid_typespec = EXLA.Executable.callback_server_pid_typespec()
 

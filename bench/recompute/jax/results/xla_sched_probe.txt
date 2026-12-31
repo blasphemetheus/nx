@@ -1,0 +1,112 @@
+rc_ties/sched/relu16_barrier.pre.txt (4017 instructions)
+  list: 552.75 MiB
+  dfs: 298.25 MiB
+  post-order: 752.5 MiB
+  smallest history first: 111.5 MiB
+  smallest history first, eager: 111.5 MiB
+  list, lazy, eager: 95.5 MiB
+rc_ties/sched/relu16_barrier_side.pre.txt (2655 instructions)
+  list: 552.75 MiB
+  dfs: 317.5 MiB
+  post-order: 752.5 MiB
+  smallest history first: 95.5 MiB
+  smallest history first, eager: 95.5 MiB
+  list, lazy, eager: 95.5 MiB
+rc_ties/sched/relu16_barrier_token_side.pre.txt (3135 instructions)
+  list: 559.5 MiB
+  dfs: 579.5 MiB
+  post-order: 752.5 MiB
+  smallest history first: 95.5 MiB
+  smallest history first, eager: 95.5 MiB
+  list, lazy, eager: 95.5 MiB
+rc_ties/sched/relu16_barrier_token.pre.txt (4497 instructions)
+  list: 559.5 MiB
+  dfs: 420.75 MiB
+  post-order: 752.5 MiB
+  smallest history first: 111.75 MiB
+  smallest history first, eager: 111.75 MiB
+  list, lazy, eager: 95.5 MiB
+rc_ties/sched/relu16_token_rev.pre.txt (4497 instructions)
+  list: 792.25 MiB
+  dfs: 325.25 MiB
+  post-order: 752.5 MiB
+  smallest history first: 111.5 MiB
+  smallest history first, eager: 111.5 MiB
+  list, lazy, eager: 95.5 MiB
+rc_ties/sched/relu16_barrier_inputs.pre.txt (377 instructions)
+  list: 792.25 MiB
+  dfs: 1040 MiB
+  post-order: 976.5 MiB
+  smallest history first: 312.5 MiB
+  smallest history first, eager: 312.5 MiB
+  list, lazy, eager: 312.5 MiB
+jax/sched56210/relu4_262144_deferred.pre.txt (49 instructions)
+  list: 8268 MiB
+  dfs: 8260 MiB
+  post-order: 9232 MiB
+  smallest history first: 7236 MiB
+  smallest history first, eager: 7236 MiB
+  list, lazy, eager: 7236 MiB
+jax/sched56210/relu4_262144_fused.pre.txt (43 instructions)
+  list: 6220 MiB
+  dfs: 9232 MiB
+  post-order: 9232 MiB
+  smallest history first: 6212 MiB
+  smallest history first, eager: 6212 MiB
+  list, lazy, eager: 6212 MiB
+jax/models/relu32.pre.txt (256 instructions)
+  list: 552.25 MiB
+  dfs: 1040 MiB
+  post-order: 1040 MiB
+  smallest history first: 552.25 MiB
+  smallest history first, eager: 552.25 MiB
+  list, lazy, eager: 552.25 MiB
+jax/models/gelu32.pre.txt (288 instructions)
+  list: 1040 MiB
+  dfs: 1048 MiB
+  post-order: 1048 MiB
+  smallest history first: 1040 MiB
+  smallest history first, eager: 1040 MiB
+  list, lazy, eager: 1040 MiB
+jax/models/tanh16.pre.txt (129 instructions)
+  list: 292.25 MiB
+  dfs: 524 MiB
+  post-order: 524 MiB
+  smallest history first: 292.25 MiB
+  smallest history first, eager: 292.25 MiB
+  list, lazy, eager: 292.25 MiB
+jax/models/residual8.pre.txt (136 instructions)
+  list: 404.25 MiB
+  dfs: 524 MiB
+  post-order: 524 MiB
+  smallest history first: 404.25 MiB
+  smallest history first, eager: 404.25 MiB
+  list, lazy, eager: 404.25 MiB
+jax/models/normed8.pre.txt (128 instructions)
+  list: 274.268 MiB
+  dfs: 370.142 MiB
+  post-order: 402.016 MiB
+  smallest history first: 274.269 MiB
+  smallest history first, eager: 274.269 MiB
+  list, lazy, eager: 274.269 MiB
+jax/models/conv8.pre.txt (64 instructions)
+  list: 520.527 MiB
+  dfs: 544.527 MiB
+  post-order: 544.527 MiB
+  smallest history first: 520.527 MiB
+  smallest history first, eager: 520.527 MiB
+  list, lazy, eager: 520.527 MiB
+jax/models/attention4.pre.txt (205 instructions)
+  list: 1026.75 MiB
+  dfs: 1026.75 MiB
+  post-order: 1026.75 MiB
+  smallest history first: 1026.75 MiB
+  smallest history first, eager: 1026.75 MiB
+  list, lazy, eager: 1026.75 MiB
+jax/models/autoencoder.pre.txt (49 instructions)
+  list: 267.125 MiB
+  dfs: 349.125 MiB
+  post-order: 349.125 MiB
+  smallest history first: 267.125 MiB
+  smallest history first, eager: 267.125 MiB
+  list, lazy, eager: 267.125 MiB

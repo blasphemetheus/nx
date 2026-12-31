@@ -1,0 +1,70 @@
+CUDA, RTX 5090, autotuner off, batch 32, width 256. Scripts: mc_edifice_why.exs, mc_edifice.exs,
+mc_step.exs with MORE=1 (mc_more.sh). 2026-12-29/30.
+
+1. Why the plan without options doubles Mamba's memory (2 layers, length 64)
+
+The gradient reads 2702 MB of results: pad x22 1476 MB, multiply x17 824 MB, exp, add and others.
+Without a price only element-wise operations and reductions may run again, so the cut keeps the
+22 pads (1476 MB of 1530 MB kept) and computes the multiplies again. The plain program never holds
+those pads: XLA merges them into their readers.
+
+  plain                                  1026.4 MB
+  marked gradient left as traced         1026.4 MB
+  keeps all it reads (price 1000)        1028.5 MB
+  plan without options                   1913.0 MB   8.0 ms a step (plain 5.4)
+  same, gradients not marked             1942.4 MB
+  same, a copy per reader                1741.1 MB
+  price 0.003                             590.0 MB   6.3 ms a step
+  price 0.003, a copy per reader          986.3 MB
+
+With a price the pads are computed again and 11 MB is kept.
+
+2. The plan of a start as it is, against the search (before the search measured it)
+
+  model                      plain            no options       price 0.003      search
+  mamba 2 layers, len 64     1026.4  5.5 ms   1913.0  8.2      590.0  6.5       973.5 12.1
+  mamba 4 layers, len 64     1916.3 10.8      3444.2 16.3      603.2 13.3       977.8 23.6
+  mamba 2 layers, len 256    7596.3 30.2      9799.0 46.2     4107.0 37.6      5152.2 69.3
+  mamba2                      154.3  2.3       153.9  2.3       99.9  3.0        95.4  3.1
+  gated ssm                    71.5  2.0        50.6  2.0       44.6  2.3        48.2  2.4
+  encoder 4x512              1330.6 45.7       915.4 47.7      674.5 47.9       297.8 57.8
+  encoder_split 4x512        1342.2 46.3       906.0 48.4      687.9 48.2       335.5 56.8
+  encoder_split 8x256        1610.6 27.1      1040.2 27.9      268.4 33.9       243.3 35.0
+  gelu 8                     2030.0 66.6      1212.2 67.9     1212.2 67.8       696.3 75.1
+  gelu_split 8               2030.0 66.5      1224.7 67.8     1224.7 67.6       822.1 73.7
+  gelu_split 16              2097.2 122.9     1157.6 124.3    1157.6 124.8      620.8 149.5
+  relu_split 8               1208.0 65.1      1208.0 65.1     1208.0 65.1       671.1 69.4
+  relu_split 16              1140.9 120.0     1140.9 120.4    1140.9 120.5      604.0 142.4
+  conv 8                      152.4  1.7       110.6  1.5      152.4  1.8        68.8  1.7
+  conv 2                       51.7  0.5        60.1  0.5       60.1  0.5        51.7  0.5
+
+The search measured candidates with a budget from the lowest estimate and never the plan of a
+start with a price as it is. It now measures each start as it is, two more compilations:
+
+  mamba 2 layers   search 590.0 MB, 6.6 ms a step, 8 candidates, 10.7 s
+  mamba 4 layers   search 603.2 MB, 13.2 ms a step, 9 candidates, 17.6 s
+  encoder 4x512 297.8, conv 8 68.8, gelu_split 8 822.1: unchanged, 9, 7 and 7 candidates
+
+3. Where the planner's time goes on an unrolled LSTM (host, 2 layers)
+
+length 16 (429 results read, 169 kept), before:
+  plan without options          920 ms, min_cut 891 ms
+  candidates, no start option   15.5 s, 10272 estimates of the peak
+  candidates, price 0.003       6.7 s, min_cut 5.8 s
+after Dinic's algorithm for the cut and a sweep for the peak:
+  plan without options          133 ms, min_cut 108 ms
+  candidates, drops :best       14.1 s, 10272 estimates
+  candidates, drops :at_peak    0.66 s, 336 estimates, same estimates (32.4 33.6 35.4 MB)
+  candidates, price 0.003       1.3 s (:best), 0.97 s (:at_peak), min_cut 0.5 s
+
+length 64 (1677 read, 649 kept): drops :best did not finish in 15 minutes; :at_peak lists the
+candidates in 10.6 s (1392 estimates at 5 ms each), price 0.003 in 7.3 s.
+
+Whole search on CUDA, length 64: 664 s before, 373 s after, for 7 candidates. A plain compile
+takes 12 s, so about 270 s is still the planner: each candidate with a budget goes through the
+drops again when it is planned.
+
+4. Drops at the peak against trying every kept result, measured (search memory in MB)
+
+Same on 14 of 15: mamba x3, gated ssm, encoder, encoder_split x2, gelu, gelu_split x2,
+relu_split x2, conv x2. mamba2: 96.3 against 95.4. The search took 20 to 45% less time.
