@@ -94,12 +94,33 @@ XLA takes the order of the scheduler that simulates lowest, and only the list sc
 A call to cuBLAS has a second result, a workspace of 32 MiB, which a fused product does not.
 With the workspace of every call written as 1 byte in the dump of a program with 36 calls,
 the list scheduler gives 1348 MiB where it gave 796, which is what it gives the program with
-no calls. With 128 MiB it gives 892. So the workspace is the cause: the list scheduler puts
-off an operation that allocates more than it frees, a call with its workspace is put off
-until its reader needs it, and that is the order recompute_checkpoint is written for. A fused
-product allocates only its result, and the list scheduler runs the copies of the forward pass
-together at the start (steps 64 to 69 of the autotuner-off schedule, read at steps 70 to
-149), which is what the plain gradient holds.
+no calls. With 128 MiB it gives 892. So the size of the workspace decides the order the list
+scheduler picks. Which rule of the scheduler does that was not looked at. In the
+autotuner-off schedule the copies of the forward pass run together at the start (steps 64 to
+69, read at steps 70 to 149), which is what the plain gradient holds.
+
+Other orders of the same six programs, in XLA's heap simulator (MiB). "XLA" is the lowest of
+its three schedulers, which is the list scheduler every time. "backward, eager" is the order
+proposed as a fourth candidate in the comment on the scheduler issue; "repair" starts from the
+best of the five and moves instructions at the peak.
+
+  calls to cuBLAS   XLA    list, lazy, eager   backward, eager   repair   bound
+   0                1336   768                 656               656      384
+  10                1116   736                 692               676      384
+  11                1120   772                 656               656      384
+  33                 792   660                 660               660      384
+  35                 796   692                 692               676      384
+  36                 796   692                 692               676      384
+  36, workspace 1   1348   768                 660               656      384
+
+- The backward order gives 656 to 692 MiB whatever the autotuner chose, where XLA's pick
+  gives 792 to 1336. It does not depend on the workspace: 660 with the workspace at 1 byte.
+- The simulator sits 164 to 184 MiB above the allocation XLA reports for these programs
+  (1336 MiB against 1228.9 MB, 792 against 641.7 MB), so 656 MiB is about 510 MB reported.
+  The ordering pass in EXLA measured 549.5 MB on the same model.
+- These are 4 blocks. No program of 16 blocks was dumped before scheduling, so the headline
+  model (2550 MB with the autotuner off, 399 MB with the pass) has no row here.
+- None of these orders was run; the figures are the simulator's.
 
 The low figure of the description therefore comes from a side effect of how one of XLA's
 schedulers counts a workspace, and from the autotuner choosing cuBLAS for most products on
