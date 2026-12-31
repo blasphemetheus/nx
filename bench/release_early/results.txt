@@ -106,6 +106,37 @@ schedulers counts a workspace, and from the autotuner choosing cuBLAS for most p
 that run. The pass does not depend on either: 549.5 MB at 4 blocks with the autotuner on or
 off.
 
+The gradient of a `while`, the limit "One block per iteration saves nothing in the gradient of
+a `while`" of the description.
+
+A loop of four iterations, each a chain of 1 or 4 blocks, width 256, batch 65536, gradient
+for the weights. `:bodies` is a kind added to the pass on this branch that orders the body of
+each `while` as a program of its own. MB:
+
+                                      1 block per iteration     4 blocks per iteration
+                                      plain   recompute         plain    recompute
+  CUDA, as it is                      405.5    354.9            809.8     810.0
+  CUDA, pass with :bodies             405.5    338.4            809.8     405.5
+  host, default scheduler             472.4    472.6           1279.3    1080.6
+  host, default, pass with :bodies    405.5    472.9           1212.4    1080.6
+  host, memory-optimized scheduler    472.4    405.3           1279.3     607.4
+  host, memory-optimized, :bodies     405.5    338.4           1212.4     406.8
+
+- The figures of the description reproduce: 472 MB with or without it on the host, 1279 to
+  1080 with four blocks, 809 either way on CUDA.
+- On CUDA the autotuner changes nothing here: three processes with it on and one with it off
+  gave the same four figures.
+- The pass without `:bodies` changes none of them. It does not go into the body of a loop.
+- With `:bodies`, four blocks per iteration on CUDA take 405.5 MB where they took 810.0, so
+  what the description gives as a limit on CUDA is the order XLA gives the body. With one
+  block per iteration it is 338.4 against 354.9.
+- On the host with the default scheduler the checkpoint figures do not move with `:bodies`.
+  With the memory-optimized scheduler they are lower before it (607.4 for 1080.6) and lower
+  again with it (406.8).
+- The plain loop on the host drops by 67 MB with `:bodies` under either scheduler.
+- The gradients with `:bodies` equal the ones without it on a small loop of the same form
+  (width 16, batch 32), on both clients. Step time in a loop was not measured.
+
 Time, 16 blocks, median of nine runs:
 
                                autotuner on           autotuner off

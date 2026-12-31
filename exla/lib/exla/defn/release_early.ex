@@ -42,6 +42,9 @@ defmodule EXLA.Defn.ReleaseEarly do
   output.
   """
   def apply(expr, kinds) do
+    # Experiment: with `:bodies` the body of each `while` is ordered too, as
+    # a program of its own.
+    expr = if :bodies in kinds, do: bodies(expr, kinds), else: expr
     nodes = Composite.reduce(expr, %{}, &collect/2)
 
     # The results marked as ones to compute early, with `:marks`.
@@ -54,6 +57,34 @@ defmodule EXLA.Defn.ReleaseEarly do
     if marked == %{} and kinds -- [:marks] == [],
       do: expr,
       else: tie(expr, nodes, marked, kinds)
+  end
+
+  defp bodies(expr, kinds) do
+    {expr, _done} = Composite.traverse(expr, %{}, &body(&1, kinds, &2))
+    expr
+  end
+
+  defp body(%T{data: %Expr{id: id}} = node, _kinds, done) when is_map_key(done, id),
+    do: {%{node | data: Map.fetch!(done, id)}, done}
+
+  defp body(%T{data: %Expr{id: id, op: op}} = node, kinds, done) do
+    {args, done} =
+      Tree.apply_args(node, :scope, done, fn
+        %T{data: %Expr{}} = operand, done -> body(operand, kinds, done)
+        arg, done -> {arg, done}
+      end)
+
+    args =
+      case {op, args} do
+        {:while, [initial, arg, condition, block]} ->
+          [initial, arg, condition, __MODULE__.apply(block, kinds)]
+
+        _ ->
+          args
+      end
+
+    node = put_in(node.data.args, args)
+    {node, Map.put(done, id, node.data)}
   end
 
   defp tie(expr, nodes, marked, kinds) do
