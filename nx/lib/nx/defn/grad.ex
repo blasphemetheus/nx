@@ -472,7 +472,7 @@ defmodule Nx.Defn.Grad do
       # The bodies have the grad_arg as their gradient, recursively.
       {while_grads, []} =
         Enum.reduce(needed.(flatten_body), {%{}, grad_args}, fn arg, {grads, [g | gs]} ->
-          {Map.put(grads, arg.data.id, [g]), gs}
+          {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
         end)
 
       # Now grad over each input.
@@ -583,7 +583,7 @@ defmodule Nx.Defn.Grad do
 
         {grads, []} =
           Composite.reduce(body, {%{}, gs}, fn arg, {grads, [g | gs]} ->
-            {Map.put(grads, arg.data.id, [g]), gs}
+            {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
           end)
 
         {graded, _} =
