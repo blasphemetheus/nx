@@ -1,0 +1,58 @@
+recompute_checkpoint and grad_checkpoint with EXLA's ordering pass (2026-12-31).
+
+The pass is EXLA.Defn.ReleaseEarly from the branch exp/min-cut-recompute, added to the heads of
+the two pull requests after main was merged into them (branches exp/1913-release-early and
+exp/1865-release-early) behind a compile option, `release_early:`, that is off unless given.
+`[:products]` makes the other readers of what a `dot` reads wait for that `dot` when its result
+is the smaller, and `:outputs` does the same for a small output of the program. The pass was
+not changed for these branches. It does not go into the body of a block.
+
+bench.exs in this directory: the gradient for all the weights of a chain of blocks of two dense
+layers, each block in one checkpoint. RTX 5090 with --xla_gpu_autotune_level=0, and the host
+with XLA's default CPU scheduler. Memory is XLA's temporary allocation in MB, time the median
+of nine runs in ms. `:outputs` added to `:products` changed no figure, so it has no column.
+
+CUDA                                 plain             grad_checkpoint    recompute_checkpoint
+                                     as it is  early   as it is  early    as it is       early
+relu 4 blocks, 256, batch 65536        604.2   604.2    470.3    470.3     269.2   269.2
+relu 16 blocks, 256, batch 16384       553.9   553.9    319.6    319.6     290.5    74.2
+gelu 4 blocks, 256, batch 65536       1023.7  1023.7    487.3    487.3     270.0   270.0
+gelu 16 blocks, 256, batch 16384      1057.2  1057.2    320.1    320.1     141.6   100.9
+residual 8 blocks, 256, batch 32768    805.6   814.0    370.1    370.1     137.9   137.6
+relu 16 blocks, 1024, batch 32768     4311.7  4299.2   2441.1   2428.5    2550.1   398.5
+
+host                                 plain             grad_checkpoint    recompute_checkpoint
+                                     as it is  early   as it is  early    as it is       early
+relu 4 blocks, 256, batch 16384        253.8   253.8    117.7    117.7     203.4   203.4
+relu 16 blocks, 256, batch 4096        268.4   268.4     76.0     76.0     205.5   205.8
+gelu 4 blocks, 256, batch 16384        371.2   371.2    134.7    134.7     270.5   270.5
+gelu 16 blocks, 256, batch 4096        398.5   398.5     80.5     80.5     272.6   272.6
+residual 8 blocks, 256, batch 8192     205.5   205.5     92.8     92.8     188.2   155.2
+residual 16 blocks, 512, batch 8192    822.1   822.1    305.1    305.1     685.8   587.2
+
+Time. On CUDA the pass changed no time by more than 1 ms on the small models and 4 ms of 717
+on the large one. On the host recompute_checkpoint was slower with it on four models: 81.1 to
+84.2 ms, 175.7 to 197.9, 90.8 to 94.6 and 194.0 to 212.7. Step times as they are, CUDA relu 16
+blocks of 256: plain 16.6 ms, grad_checkpoint 20.3, recompute_checkpoint 97.2; at width 1024:
+251, 283 and 717.
+
+What it shows.
+- The plain gradient and grad_checkpoint do not move, on either client. Whether that is because
+  the pass finds nothing to order in them or because the bodies of the blocks of
+  grad_checkpoint are out of its reach was not looked into.
+- recompute_checkpoint moves on the deep chains on CUDA: 290.5 to 74.2 MB on 16 ReLU blocks and
+  2550.1 to 398.5 MB at width 1024. At 4 blocks nothing changes.
+- So on CUDA the order of grad_checkpoint and recompute_checkpoint depends on the pass for the
+  deep ReLU chains: at width 1024, 2441 against 2550 MB without it and 2428 against 399 with it.
+  On the host grad_checkpoint takes less on all six models with or without it.
+- The description of the recompute_checkpoint pull request gives 0.92 GB against 4.39 GB plain
+  for 16 blocks of width 1024 at batch 32768, measured when EXLA made the copies and with the
+  autotuner on, and 2663 MB against 6346 MB plain for another model of that size with the
+  copies made in Nx. The model of this run has 4.31 GB plain and 2.55 GB, so it is close to the
+  first in plain memory and far from it with the checkpoint. The script of the first figure
+  was not found, so whether it is the same model was not settled.
+
+Not checked: the gradients with the pass against the gradients without it on these branches
+(the values of the width 1024 model overflow to infinity with these weights, which does not
+change what is allocated), the tests of the pass, which are on exp/min-cut-recompute and need
+the planner, and the memory-optimized CPU scheduler.
