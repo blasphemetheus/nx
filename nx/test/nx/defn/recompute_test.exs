@@ -798,7 +798,7 @@ defmodule Nx.Defn.RecomputeTest do
       {value, {grad1, grad2}} = Nx.Defn.value_and_grad({w1, w2}, &gelu_layers(x, &1))
 
       for price <- [0, 0.003, 0.4, 10.0],
-          copies <- [:shared, :per_reader, :auto],
+          copies <- [:shared, :per_reader, :auto, :held],
           extra <- [[], [whole_recomputations: true]] do
         opts = [recompute_price: price, copies: copies] ++ extra
 
@@ -835,6 +835,22 @@ defmodule Nx.Defn.RecomputeTest do
       end
 
       assert erfs.(recompute_price: 0, copies: :auto) > erfs.(recompute_price: 0, copies: :shared)
+    end
+
+    # Without a compiler to ask, element-wise operations are taken to be
+    # merged into their readers and a dot to be held.
+    test "copies: :held repeats what a compiler merges and shares what it holds",
+         %{x: x, w1: w1, w2: w2} do
+      count = fn opts, op ->
+        fun = &Recompute.value_and_grad(&1, fn ws -> gelu_layers(x, ws) end, opts)
+        {_value, grads} = Nx.Defn.debug_expr(fun).({w1, w2})
+        grads |> inspect(limit: :infinity) |> String.split(" #{op} ") |> length()
+      end
+
+      shared = [recompute_price: 0, copies: :shared]
+      held = [recompute_price: 0, copies: :held]
+      assert count.(held, "erf") > count.(shared, "erf")
+      assert count.(held, "dot") == count.(shared, "dot")
     end
 
     test "marks the value and the gradients of the weights as early", %{x: x, w1: w1, w2: w2} do

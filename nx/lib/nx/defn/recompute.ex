@@ -408,9 +408,17 @@ defmodule Nx.Defn.Recompute do
       runs for the first of them and is held for the others.
       `:per_reader` makes one copy for each of them, so nothing is held
       and the work is repeated. `:auto` shares the copies of `dot` and
-      `conv` and makes one copy per reader of everything else. Defaults to
-      `:shared`, and to `:auto` with a `:memory_budget`, whose estimate
-      takes an element-wise result computed again to be held by no one.
+      `conv` and makes one copy per reader of everything else. `:held`
+      shares the copies of the operations the compiler does not merge
+      into their readers, as `c:Nx.Defn.Compiler.__merges__/1` says, and
+      makes one copy per reader of the rest: a compiler holds the first
+      kind whoever reads them, and a shared copy of the second kind is a
+      result in memory it would not have had. Defaults to `:shared`, and
+      to `:auto` with a `:memory_budget`, whose estimate takes an
+      element-wise result computed again to be held by no one. Which of
+      `:shared` and `:held` takes less differs by model: `:held` took
+      less on convolutions and on encoders on the host, and a third more
+      on a scan written as many small steps.
 
     * `:memory_budget` - a number of bytes. After the cut, kept results
       are dropped one at a time until `:estimated_peak` fits, or until no
@@ -1649,6 +1657,7 @@ defmodule Nx.Defn.Recompute do
     plan =
       Map.merge(plan, %{
         tangent_users: tangent_users,
+        compiler: opts[:compiler],
         mark_gradients: Keyword.get(opts, :mark_gradients, false)
       })
 
@@ -1706,7 +1715,7 @@ defmodule Nx.Defn.Recompute do
     # expensive operations are handed on, and the next reader takes them
     # through its own barrier like a kept result.
     copies = if plan.copies == :shared, do: shared, else: %{}
-    held = if plan.copies == :auto, do: shared, else: %{}
+    held = if plan.copies in [:auto, :held], do: shared, else: %{}
 
     # The results of the function to compute again for this operation. It
     # reads them directly, or through operations only the gradient uses.
@@ -1722,9 +1731,14 @@ defmodule Nx.Defn.Recompute do
     # outside it.
     {new_leaves, new_in_tangent} =
       cond do
-        leaves == [] -> {[], new_in_tangent}
-        node.data.op == :cond -> {barrier(leaves), new_in_tangent}
-        true -> (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
+        leaves == [] ->
+          {[], new_in_tangent}
+
+        node.data.op == :cond ->
+          {barrier(leaves), new_in_tangent}
+
+        true ->
+          (leaves ++ new_in_tangent) |> barrier() |> Enum.split(length(leaves))
       end
 
     copies =
@@ -1742,6 +1756,15 @@ defmodule Nx.Defn.Recompute do
 
         :per_reader ->
           {rewritten, shared}
+
+        # The copies the compiler does not merge into their readers are
+        # handed on: it holds their results whoever reads them.
+        :held ->
+          {rewritten,
+           Map.merge(
+             Map.filter(copies, fn {_id, data} -> merges(plan.compiler, data.op) != :result end),
+             shared
+           )}
 
         :auto ->
           {rewritten,

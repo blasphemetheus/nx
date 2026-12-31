@@ -1,0 +1,88 @@
+The plan without a search against plain, and how its copies are made (2026-12-31).
+RTX 5090 with --xla_gpu_autotune_level=0, and the host with XLA's default CPU scheduler.
+Memory is XLA's temporary allocation in MB, time is the median step of nine in ms.
+
+Where the plan without options stood: at or under plain on 26 of the 27 runs of mc_more.sh and
+mc_step_host_schedulers.sh. The one over was the convolution of 2 layers on CUDA, 60.1 against
+51.7, one activation more.
+
+That model under variants of the plan (conv 2 32 64, CUDA):
+
+  plain                     51.7
+  plan without options      60.1
+  no marks                  60.1
+  value not marked          60.1
+  gradients not marked      60.1
+  copies: :shared           60.1
+  copies: :per_reader       51.7
+  whole recomputations      60.1
+  budget of zero            51.7   (a budget defaults to copies: :auto)
+
+So the activation is the shared copy of an element-wise result computed again, held between its
+readers. A copy for each reader is merged into the reader.
+
+The copies of the plan without options on 20 models, memory/time. `:auto` gave the memory of
+`:per_reader` on every row and is left out. `:held` shares the copies of the operations the
+compiler says it does not merge into their readers and makes one copy per reader of the rest.
+
+  model                          plain          shared         per_reader     held
+  cuda conv 2 32 64              51.7/0.4       60.1/0.4       51.7/0.4       51.7/0.5
+  cuda conv 4 32 64              85.3/0.9       76.9/0.8       68.5/0.8       68.5/0.8
+  cuda conv 8 32 64              152.4/1.7      110.6/1.6      102.1/1.6      102.1/1.5
+  cuda encoder 1 512 64          335.5/9.5      285.2/10.1     335.5/10.4     335.5/10.0
+  cuda encoder 4 512 64          1330.6/44.5    876.6/45.8     926.9/47.9     922.8/45.9
+  cuda encoder_split 4 512 64    1342.2/44.6    906.0/46.3     939.5/48.1     939.5/47.0
+  cuda encoder_split 8 256 64    1610.6/25.7    1040.2/27.0    1033.6/30.4    1006.6/28.9
+  cuda gelu 2 1024 32768         419.4/14.6     423.6/15.0     423.6/15.4     423.6/14.8
+  cuda gelu 8 1024 32768         2030.0/64.1    1212.2/66.0    1216.3/68.0    1216.3/64.9
+  cuda gelu_split 8 1024 32768   2030.0/64.0    1224.7/65.7    1224.7/68.2    1224.7/65.3
+  cuda gelu_split 16 1024 16384  2097.2/119.7   1157.6/121.2   1157.6/124.1   1157.6/119.6
+  cuda relu_split 8 1024 32768   1208.0/62.4    1208.0/63.1    1208.0/62.8    1208.0/60.5
+  cuda relu_split 16 1024 16384  1140.9/116.5   1140.9/117.5   1140.9/117.9   1140.9/113.3
+  host conv 2 32 64              100.7/21.8     75.5/17.0      75.5/17.9      75.5/17.3
+  host conv 8 32 64              302.2/83.3     176.4/68.8     176.4/67.8     176.4/64.3
+  host encoder 4 256 32          641.1/146.5    371.5/153.6    308.5/149.5    296.3/155.0
+  host encoder_split 4 256 32    641.7/142.7    364.9/165.6    314.6/154.2    302.2/153.2
+  host gelu 8 1024 4096          432.0/115.8    188.7/113.2    188.7/110.4    188.7/109.8
+  host gelu_split 8 1024 4096    419.4/104.4    201.3/109.3    201.3/107.9    201.3/106.5
+  host relu_split 8 1024 4096    268.4/85.9     167.8/96.4     167.8/97.5     167.8/94.1
+
+A second run of the same measured `:held` 2 to 3 ms slower than `:shared` on the CUDA encoders
+(48.2 against 45.6, 30.1 against 27.3), so the times of single runs differ by that much.
+
+The dense model of 2 layers on CUDA is 4.2 MB over plain, the weights of one layer, with every
+way of copying. Not looked into.
+
+Why `:shared` takes less on the CUDA encoders. On the encoder of 1 layer, XLA's list of what is
+alive at its peak has one more result of 64 MiB with `:held`: the gradient that comes into the
+feed-forward block times the derivative of its GELU. With `:shared` XLA merges that product
+into the addition after it. With a copy per reader the operation that reads it also reads
+copies, the copies wait behind a barrier with that product, and what passes a barrier is put in
+memory. With `:shared` the copies were made for an earlier reader and no barrier is built there.
+
+Tried and taken out: the copies wait for what the operand of the gradient is merged from, and
+the operand stays out of the barrier (`wait: :anchors`). Same on dense and convolution, worse on
+every encoder: CUDA encoder 1 layer 335.5 -> 369.1, 4 layers 922.8 -> 1081.3, encoder_split 8
+layers 1006.6 -> 1191.2, host encoder 296.3 -> 312.9 at 156 -> 218 ms. Why was not looked into.
+
+`:held` as the default of a plan without a budget, tried and taken back. The 27 searches and
+those of the LSTM and GRU with it:
+
+  the 10 CUDA and 12 host searches of mc_step.exs    same memory, same number of candidates
+  plan without options, CUDA conv 2 / conv 8         60.1 -> 51.7, 110.6 -> 102.1
+  plan without options, host encoders (4 runs)       371.5 -> 296.3, 307.4 -> 282.4, 364.9 -> 302.2, 354.2 -> 291.2
+  plan without options, CUDA encoder, encoder_split  876.6 -> 922.8, 906.0 -> 939.5
+  price 0.003 not searched, CUDA encoder_split 8     268.4 -> 243.3, what the search finds
+  Mamba 2 layers length 64    plan 597.8 -> 809.9, search 590.0 -> 797.5
+  Mamba 4 layers length 64    plan 638.2 -> 847.7, search 603.2 -> 810.6
+  Mamba 2 layers length 256   plan 4137.8 -> 4816.2, search 4107.0 -> 4785.7
+  Mamba2                      plan 133.5 -> 122.3, search 88.4 both
+  gated SSM                   plan 50.5 -> 61.2, search 44.3 -> 48.4
+  LSTM                        search 92.5 -> 96.7, which is plain, in 310 s for 46 s
+  GRU                         search 78.9 -> 88.8, which is plain, in 301 s for 176 s
+
+On the scans and the unrolled recurrent networks the plan of a start as it is was what the
+search kept, and with a copy per reader of every element-wise result it takes a third more.
+No way of copying is at or under plain everywhere: `:shared` is over on the convolution of 2
+layers, `:held` on none of the 20 above but the dense model of 2 layers, and it gives up what
+`:shared` gains on the scans. `:shared` stays the default and `:held` is an option.
