@@ -552,6 +552,25 @@ defmodule Nx.Defn.RecomputeTest do
       assert length(Enum.uniq(works)) > 1
       assert Recompute.plan(value, grads, found.options).again_work == Enum.min(works)
     end
+
+    test "search/3 passes over the candidates that grow the gradient past :max_growth",
+         %{value: value, grads: grads} do
+      measure = fn _options -> 100 end
+      all = Recompute.search(value, grads, measure: measure)
+
+      # Every candidate with a budget computes something again, so none
+      # is left when the gradient may not grow, and the plans of the
+      # starts as they are get measured alone.
+      none = Recompute.search(value, grads, measure: measure, max_growth: 1)
+      assert length(none.measured) < length(all.measured)
+      assert Enum.all?(none.measured, fn {options, _, _, _} -> options[:memory_budget] == nil end)
+
+      under_budget =
+        Recompute.search(value, grads, measure: measure, max_growth: 1, memory_budget: 1)
+
+      assert Enum.map(under_budget.measured, &elem(&1, 0)) ==
+               Enum.map(none.measured, &elem(&1, 0))
+    end
   end
 
   defp gelu_layers(x, {w1, w2}) do

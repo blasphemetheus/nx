@@ -37,3 +37,29 @@ down to a budget of zero, and each candidate was then planned by dropping down t
 again. The pass now records its drops and a candidate follows them. The 15 CUDA searches of
 mc_more.sh and the 12 host searches of mc_step_host_schedulers.sh return the same memory with
 it, in the same time to within 6%.
+
+Passing over plans that are too large (`:max_growth`): for every candidate the 15 CUDA searches,
+the 12 host searches and the LSTM and GRU searches measured, the operations of its gradient
+over those of the gradient it was planned from, against the memory it took:
+
+  searches                               growth at the least memory   largest growth   memory there, over the least
+  dense, convolution, encoder (22)       1.5 to 3.1                   4.0              1.0 to 1.5
+  Mamba2, gated SSM                      3.8, 1.3                     3.8, 3.0         1.0 to 1.1
+  Mamba (3 sizes)                        1.3                          4.5 to 5.6       1.35 to 1.74
+  LSTM, GRU                              1.15, 1.1                    10 to 24         1.09 to 1.34
+
+No candidate past 4.1 times came within 9% of the least memory of its search, and none between
+5.6 and 10.4 times was seen. The search does not measure a candidate past 8 times.
+
+That alone took the LSTM search from 405 s to 41 s and left the GRU search at 392 s for 3
+candidates. A sampled profile of it: 330 s in the planner, finding every drop of the plan at a
+budget of zero for each start before its size could be judged, and 56 s in XLA. Without a budget
+the drops are now made 16 at a time, then 32, then 64, and a start is given up once its program
+is too large.
+
+  search    before             after              memory
+  LSTM      405 s, 8 measured   46 s, 3 measured   92.5 MB both
+  GRU       780 s, 8 measured  176 s, 3 measured   78.9 MB both
+
+The 27 other searches return the same memory from the same number of candidates, in the same
+time to within 5%. Under a budget of the caller every drop is still found.

@@ -551,6 +551,15 @@ defmodule Nx.Defn.Recompute do
       to `0.05`.
     * `:max_measured` - the most candidates to measure without a budget,
       and of one start with one. Defaults to `8`.
+    * `:max_growth` - a candidate is not measured when its gradient has
+      more than this many times the operations of the gradient it is
+      planned from. Defaults to `8`. Without a budget no candidate of a
+      start is measured once its drops take it past this, and the plan of
+      the start as it is still is. A plan that drops every state of a
+      loop written out step by step computes each state again from the one
+      before it, for every operation that reads it, and has been 10 to 24
+      times the size. The largest candidate that took the least memory of
+      its search was 3.8 times the size.
     * `:starts` - a list of options of `plan/3` that shape the cut, each of
       which the candidates are listed for. Defaults to no option, a
       `:recompute_price` of `0.003`, and that price with
@@ -579,6 +588,7 @@ defmodule Nx.Defn.Recompute do
     {budget, opts} = Keyword.pop(opts, :memory_budget)
     {slack, opts} = Keyword.pop(opts, :memory_slack, 0.05)
     {max_measured, opts} = Keyword.pop(opts, :max_measured, 8)
+    {max_growth, opts} = Keyword.pop(opts, :max_growth, 8)
 
     {starts, opts} =
       Keyword.pop_lazy(opts, :starts, fn ->
@@ -590,18 +600,59 @@ defmodule Nx.Defn.Recompute do
 
     measure = fn {options, estimate} -> {options, estimate, measure.(options)} end
 
+    # A plan that computes again a result read by many operations, each
+    # from another result it computes again, can be many times the size of
+    # the gradient it starts from. Such a program is slow to compile and
+    # has taken more memory than the plain one wherever it was measured.
+    operations = map_size(Composite.reduce({value, gradients}, %{}, &collect(&1, &2, %{})))
+
+    too_large? = fn options ->
+      rewritten = recompute(value, gradients, options)
+      size = map_size(Composite.reduce({value, rewritten}, %{}, &collect(&1, &2, %{})))
+      size > max_growth * operations
+    end
+
+    # The plan of a start at a budget of zero. Without a budget of the
+    # caller the drops are made a number at a time, twice as many each
+    # time, and the start is given up once its program is too large:
+    # finding every drop of a large gradient takes minutes, and a higher
+    # estimate of such a start took more memory than the start as it is.
+    lowest = fn
+      _lowest, start, _drops, _limit when budget != nil ->
+        cut(value, gradients, opts ++ start ++ [memory_budget: 0])
+
+      lowest, start, drops, limit ->
+        options = opts ++ start ++ [memory_budget: 0, replay: drops, max_drops: limit]
+        cut = cut(value, gradients, options)
+
+        cond do
+          too_large?.(options) -> nil
+          length(cut.budget_drops) < limit -> cut
+          true -> lowest.(lowest, start, cut.budget_drops, limit * 2)
+        end
+    end
+
     # The candidates of each start, and one start of those that keep the
-    # same results with and without a budget.
+    # same results with and without a budget. Under a budget the lowest
+    # estimates of a start are passed over while their program is too
+    # large.
     all_levels =
       starts
       |> Enum.map(fn start ->
-        {start, cut(value, gradients, opts ++ start),
-         cut(value, gradients, opts ++ start ++ [memory_budget: 0])}
+        {start, cut(value, gradients, opts ++ start), lowest.(lowest, start, [], 16)}
       end)
+      |> Enum.reject(fn {_start, _as_it_is, lowest} -> lowest == nil end)
       |> Enum.uniq_by(fn {_start, as_it_is, lowest} ->
         {Enum.sort(Map.keys(as_it_is.keep)), Enum.sort(Map.keys(lowest.keep))}
       end)
-      |> Enum.map(fn {start, _as_it_is, lowest} -> levels(lowest, opts ++ start) end)
+      |> Enum.map(fn {start, _as_it_is, lowest} ->
+        levels = levels(lowest, opts ++ start)
+
+        if budget,
+          do: Enum.drop_while(levels, fn [{options, _} | _] -> too_large?.(options) end),
+          else: levels
+      end)
+      |> Enum.reject(&(&1 == []))
 
     # The plans of each start estimated to fit, from the one that computes
     # the least again.
@@ -613,91 +664,98 @@ defmodule Nx.Defn.Recompute do
       end
 
     measured =
-      if Enum.all?(estimated_to_fit, &(&1 == [])) do
-        # Without a budget, the first candidate of the lowest estimate of
-        # each start, and then of each further estimate of the start that
-        # took the least, until two in a row take more than the least so
-        # far: the lowest estimate is not always the least measured, but
-        # what is measured follows the estimate from there on.
-        lowest = for [[first | _] | _] <- all_levels, do: measure.(first)
-        least = Enum.min_by(lowest, &elem(&1, 2))
-        [_lowest | rest] = Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
+      cond do
+        all_levels == [] ->
+          []
 
-        {further, _least, _misses} =
-          rest
-          |> Enum.take(max_measured - length(lowest))
-          |> Enum.reduce_while({[], elem(least, 2), 0}, fn [first | _],
-                                                           {further, least, misses} ->
-            {_options, _estimate, memory} = measured = measure.(first)
-            misses = if memory < least, do: 0, else: misses + 1
-            acc = {[measured | further], min(memory, least), misses}
-            if misses == 2, do: {:halt, acc}, else: {:cont, acc}
-          end)
+        Enum.all?(estimated_to_fit, &(&1 == [])) ->
+          # Without a budget, the first candidate of the lowest estimate of
+          # each start, and then of each further estimate of the start that
+          # took the least, until two in a row take more than the least so
+          # far: the lowest estimate is not always the least measured, but
+          # what is measured follows the estimate from there on.
+          lowest = for [[first | _] | _] <- all_levels, do: measure.(first)
+          least = Enum.min_by(lowest, &elem(&1, 2))
+          [_lowest | rest] = Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
 
-        # The lowest estimate of that start is where no drop lowers the
-        # estimate, which covers the gradient only. One and then two drops
-        # past it are measured too, for as long as they take less.
-        [[{bottom, _estimate} | _] | _] =
-          Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
+          {further, _least, _misses} =
+            rest
+            |> Enum.take(max_measured - length(lowest))
+            |> Enum.reduce_while({[], elem(least, 2), 0}, fn [first | _],
+                                                             {further, least, misses} ->
+              {_options, _estimate, memory} = measured = measure.(first)
+              misses = if memory < least, do: 0, else: misses + 1
+              acc = {[measured | further], min(memory, least), misses}
+              if misses == 2, do: {:halt, acc}, else: {:cont, acc}
+            end)
 
-        kept = &(cut(value, gradients, &1).keep |> Map.keys() |> Enum.sort())
-        so_far = (lowest ++ further) |> Enum.map(&elem(&1, 2)) |> Enum.min()
+          # The lowest estimate of that start is where no drop lowers the
+          # estimate, which covers the gradient only. One and then two drops
+          # past it are measured too, for as long as they take less.
+          [[{bottom, _estimate} | _] | _] =
+            Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))
 
-        {beyond, _so_far, _kept} =
-          Enum.reduce_while(1..2, {[], so_far, kept.(bottom)}, fn past, {beyond, so_far, before} ->
-            options = Keyword.merge(bottom, memory_budget: 0, past: past)
+          kept = &(cut(value, gradients, &1).keep |> Map.keys() |> Enum.sort())
+          so_far = (lowest ++ further) |> Enum.map(&elem(&1, 2)) |> Enum.min()
 
-            case kept.(options) do
-              ^before ->
+          {beyond, _so_far, _kept} =
+            Enum.reduce_while(1..2, {[], so_far, kept.(bottom)}, fn past,
+                                                                    {beyond, so_far, before} ->
+              options = Keyword.merge(bottom, memory_budget: 0, past: past)
+
+              kept = kept.(options)
+
+              if kept == before or too_large?.(options) do
                 {:halt, {beyond, so_far, before}}
-
-              kept ->
+              else
                 estimate = plan(value, gradients, options).estimated_peak
                 {_options, _estimate, memory} = measured = measure.({options, estimate})
                 acc = {[measured | beyond], min(memory, so_far), kept}
                 if memory < so_far, do: {:cont, acc}, else: {:halt, acc}
+              end
+            end)
+
+          # With a time to choose by, the other candidates of the estimate
+          # that took the least: one without marks can be faster.
+          others =
+            if time do
+              {_options, estimate, _memory} = Enum.min_by(lowest ++ further, &elem(&1, 2))
+
+              [_first | others] =
+                Enum.find(
+                  [hd(Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))) | rest],
+                  fn
+                    [{_options, level} | _] -> level == estimate
+                  end
+                )
+
+              Enum.map(others, measure)
+            else
+              []
             end
+
+          lowest ++ further ++ beyond ++ others
+
+        true ->
+          # The first start is measured as if it were alone, and each other
+          # one with half as many measurements.
+          estimated_to_fit
+          |> Enum.with_index()
+          |> Enum.flat_map(fn {levels, index} ->
+            left = if index == 0, do: max_measured, else: div(max_measured, 2)
+            measure_down(levels, left, budget, measure, time != nil)
           end)
-
-        # With a time to choose by, the other candidates of the estimate
-        # that took the least: one without marks can be faster.
-        others =
-          if time do
-            {_options, estimate, _memory} = Enum.min_by(lowest ++ further, &elem(&1, 2))
-
-            [_first | others] =
-              Enum.find(
-                [hd(Enum.at(all_levels, Enum.find_index(lowest, &(&1 == least)))) | rest],
-                fn
-                  [{_options, level} | _] -> level == estimate
-                end
-              )
-
-            Enum.map(others, measure)
-          else
-            []
-          end
-
-        lowest ++ further ++ beyond ++ others
-      else
-        # The first start is measured as if it were alone, and each other
-        # one with half as many measurements.
-        estimated_to_fit
-        |> Enum.with_index()
-        |> Enum.flat_map(fn {levels, index} ->
-          left = if index == 0, do: max_measured, else: div(max_measured, 2)
-          measure_down(levels, left, budget, measure, time != nil)
-        end)
       end
 
-    # Without a budget, the plan of each start with none of the options
-    # chosen here is a candidate too. The others are listed with a budget
+    # Without a budget, or when every candidate was passed over, the plan
+    # of each start with none of the options chosen here is a candidate
+    # too. The others are listed with a budget
     # of their own, which makes copies another way, and none of them has to
     # take less than it. On a scan written as many small steps the plan of
     # a start with a price took the least memory and the least time, and
     # no candidate with a budget came near it.
     measured =
-      if budget do
+      if budget && measured != [] do
         measured
       else
         as_they_are =
@@ -966,7 +1024,8 @@ defmodule Nx.Defn.Recompute do
         users -> Map.update(users, operand.data.id, [user], &[user | &1])
       end
 
-    last = Enum.reduce(Map.values(forward), %{}, &last_read(&1, forward_users, depths, merges, &2))
+    last =
+      Enum.reduce(Map.values(forward), %{}, &last_read(&1, forward_users, depths, merges, &2))
 
     function =
       for {id, node} <- forward,
@@ -974,7 +1033,8 @@ defmodule Nx.Defn.Recompute do
           node.data.op not in [:metadata, :elem] and merges.(node) != :result,
           is_map_key(forward_users, id),
           into: %{} do
-        {id, {Map.fetch!(depths, id) - deepest - 2, Map.fetch!(last, id) - deepest - 2, bytes(node)}}
+        {id,
+         {Map.fetch!(depths, id) - deepest - 2, Map.fetch!(last, id) - deepest - 2, bytes(node)}}
       end
 
     starts = Map.new(forward, fn {id, _node} -> {id, Map.fetch!(depths, id) - deepest - 2} end)
@@ -1007,7 +1067,8 @@ defmodule Nx.Defn.Recompute do
           {keep, peak, stops} =
             replay(keep, peak, [{peak, nil}], budget, Keyword.get(opts, :replay, []))
 
-          within_budget(keep, peak, stops, budget, fixed, estimate, drops, past)
+          limit = Keyword.get(opts, :max_drops, :infinity)
+          within_budget(keep, peak, stops, budget, fixed, estimate, drops, past, limit)
       end
 
     %{
@@ -1019,11 +1080,13 @@ defmodule Nx.Defn.Recompute do
       estimated_peak: estimated_peak(keep, estimate),
       held_at_peak:
         for {low, high, bytes, id} <- keep |> peak(estimate) |> elem(2) do
-          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high, bytes}
+          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high,
+           bytes}
         end,
       held:
         for {low, high, bytes, id} <- List.wrap(with(:scoped <- held(keep, estimate), do: [])) do
-          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high, bytes}
+          {Map.get(needed, id) || Map.get(tangent, id) || Map.fetch!(forward, id), low, high,
+           bytes}
         end,
       budget_stops: stops |> Enum.reverse() |> Enum.map(&elem(&1, 0)),
       budget_drops: for({peak, id} <- Enum.reverse(stops), id != nil, do: {id, peak})
@@ -1270,6 +1333,8 @@ defmodule Nx.Defn.Recompute do
   # Returns the kept results and the estimates the search went through,
   # from the last to the first.
   #
+  # It stops after `limit` drops, those of `:replay` included.
+  #
   # With `past`, that many more drops are made when none lowers the
   # estimate, each the one of the kept results held at the peak that raises
   # it least. The estimate covers the gradient only, and a drop it sees no
@@ -1280,11 +1345,11 @@ defmodule Nx.Defn.Recompute do
 
   defp replay(keep, peak, stops, _budget, _drops), do: {keep, peak, stops}
 
-  defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops, _past)
-       when peak <= budget,
+  defp within_budget(keep, peak, stops, budget, _fixed, _estimate, _drops, _past, limit)
+       when peak <= budget or length(stops) > limit,
        do: {keep, stops}
 
-  defp within_budget(keep, peak, stops, budget, fixed, estimate, drops, past) do
+  defp within_budget(keep, peak, stops, budget, fixed, estimate, drops, past, limit) do
     droppable? = fn id ->
       not is_map_key(fixed, id) and Map.fetch!(keep, id).data.op not in @scoped
     end
@@ -1333,7 +1398,9 @@ defmodule Nx.Defn.Recompute do
 
               {new_peak, _at, _held} = most_at_once(held)
               relieves = if here < peak, do: 0, else: 1
-              {relieves, new_peak, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id), id}
+
+              {relieves, new_peak, work(Map.fetch!(keep, id)), Map.fetch!(estimate.depths, id),
+               id}
           end
         end
         |> Enum.reject(&is_nil/1)
@@ -1351,7 +1418,7 @@ defmodule Nx.Defn.Recompute do
         keep = Map.delete(keep, id)
         past = if new_peak < peak, do: past, else: past - 1
         stops = [{new_peak, id} | stops]
-        within_budget(keep, new_peak, stops, budget, fixed, estimate, drops, past)
+        within_budget(keep, new_peak, stops, budget, fixed, estimate, drops, past, limit)
 
       nil ->
         {keep, stops}
