@@ -118,9 +118,41 @@ best of the five and moves instructions at the peak.
 - The simulator sits 164 to 184 MiB above the allocation XLA reports for these programs
   (1336 MiB against 1228.9 MB, 792 against 641.7 MB), so 656 MiB is about 510 MB reported.
   The ordering pass in EXLA measured 549.5 MB on the same model.
-- These are 4 blocks. No program of 16 blocks was dumped before scheduling, so the headline
-  model (2550 MB with the autotuner off, 399 MB with the pass) has no row here.
 - None of these orders was run; the figures are the simulator's.
+
+The same at 16 blocks, the model of the description (MiB in the simulator, MB reported):
+
+  calls to cuBLAS of 575   reported    list   depth-first   post-order   backward, eager   bound
+    0 (autotuner off)      2550.1 MB   4504   2816          6416         1136              640
+  518                       931.3 MB   1272   2848          6448         1140              640
+  524                       918.7 MB   1260   2848          6448         1140              640
+
+- With the autotuner off XLA takes the depth-first order, 2816 MiB. The backward order gives
+  1136, the same as it gives the programs with calls.
+- The simulator is 384 MiB above the reported figure on the two programs with calls, so 1140
+  MiB is about 790 MB reported. The ordering pass measured 399 and 428 MB on this model,
+  which is lower: the pass changes the program, the backward order only schedules it.
+
+The same gradient written in JAX (`bench/recompute/jax/checkpoint_blocks.py` on the min-cut
+branch, jax 0.12.3.dev20261224, CUDA, 16 blocks, MiB reported, autotuner off / on):
+
+  plain                                                        4240 / 4396
+  jax.checkpoint around each block                             2576 / 2608
+  recompute, barrier holds the gradient that reaches a block   1120 / 1188
+  untied, barrier holds a weight in place of the gradient       996 / 1076
+
+- None of the three reproduces what EXLA's program shows. In each, XLA's pick is within 5%
+  of the best order the probe finds, so there is nothing for another order to gain.
+- jax.checkpoint is not the shape of recompute_checkpoint. It keeps the input of every block
+  (16 of 128 MiB), and the gradient here keeps none and computes each from the start.
+- In the untied program the list scheduler alone would give 6572 MiB with the autotuner on
+  and XLA's post-order gives 1272, which it takes. On EXLA's program post-order gives 6416
+  to 6448. So what differs between the two frontends is the order post-order walks, and that
+  was not looked into.
+- Writing every recomputation before the backward pass in the JAX source changes nothing:
+  the figures are identical.
+- With the autotuner on, JAX chose the same number of calls in every process (27 of 4
+  blocks, 302 or 303 of 16), where EXLA's count moved between processes.
 
 The low figure of the description therefore comes from a side effect of how one of XLA's
 schedulers counts a workspace, and from the autotuner choosing cuBLAS for most products on
