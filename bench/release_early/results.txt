@@ -72,7 +72,50 @@ checkpoint with the pass 549.5  583.0  428.0       549.5  583.0  398.5
   428 and 399 MB at 16 blocks.
 - The optimized program has 575 products either way. With the autotuner on 61 of them are
   still written as `dot` and the rest are calls to a library, and with it off all 575 are
-  `dot`. Why the order XLA gives the program follows from that was not looked into.
+  `dot`.
+
+Correction to the table above: with the autotuner on the figure is not one figure. The two
+compilations that agreed were in one process, and XLA keeps what the autotuner chose for the
+rest of the process. Across processes, 16 blocks gave 918.7, 931.3 and once 2583.7 MB, and 4
+blocks gave 620.8 to 645.9 MB five times and 968.9 to 973.1 MB three times.
+
+Why (4 blocks, the program XLA has before it schedules, replayed with its own schedulers):
+
+The autotuner times each product as a fused kernel and as a call to cuBLAS and keeps the
+faster, so how many become calls changes from one process to the next. The memory follows the
+count:
+
+  calls to cuBLAS of 47 products   XLA's temporary allocation   list     depth-first
+   0 (autotuner off)               1228.9 MB                    1336     1376 MiB
+  10 or 11                          968.9, 973.1 MB             1116, 1120   1488, 1408
+  33 to 36                          641.7, 645.9, 645.9 MB      792, 796, 796   1408, 1488, 1488
+
+XLA takes the order of the scheduler that simulates lowest, and only the list scheduler moves.
+A call to cuBLAS has a second result, a workspace of 32 MiB, which a fused product does not.
+With the workspace of every call written as 1 byte in the dump of a program with 36 calls,
+the list scheduler gives 1348 MiB where it gave 796, which is what it gives the program with
+no calls. With 128 MiB it gives 892. So the workspace is the cause: the list scheduler puts
+off an operation that allocates more than it frees, a call with its workspace is put off
+until its reader needs it, and that is the order recompute_checkpoint is written for. A fused
+product allocates only its result, and the list scheduler runs the copies of the forward pass
+together at the start (steps 64 to 69 of the autotuner-off schedule, read at steps 70 to
+149), which is what the plain gradient holds.
+
+The low figure of the description therefore comes from a side effect of how one of XLA's
+schedulers counts a workspace, and from the autotuner choosing cuBLAS for most products on
+that run. The pass does not depend on either: 549.5 MB at 4 blocks with the autotuner on or
+off.
+
+Time, 16 blocks, median of nine runs:
+
+                               autotuner on           autotuner off
+  plain                         77.7 ms   4341 MB     240.0 ms   4312 MB
+  recompute_checkpoint         390.0 ms   2584 MB     710.5 ms   2550 MB
+  the same with the pass       387.2 ms    424 MB     703.9 ms    399 MB
+
+The autotuner-on row of recompute_checkpoint is the one compilation that came out at 2584 MB.
+The pass costs no time. recompute_checkpoint is 5.0 times the plain time with the autotuner
+on and 3.0 times with it off, for 575 products against 95.
 
 Not checked: the gradients with the pass against the gradients without it on these branches
 (the values of the width 1024 model overflow to infinity with these weights, which does not
